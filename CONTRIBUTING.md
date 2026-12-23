@@ -1,0 +1,42 @@
+# Quy ước phát triển
+
+## Nhánh
+
+| Nhánh | Mục đích |
+|---|---|
+| `main` | Bản đã phát hành |
+| `develop` | Tích hợp cho bản kế tiếp |
+| `feature/*`, `fix/*`, `docs/*` | Tách từ `develop`, merge lại qua PR |
+| `hotfix/*` | Tách từ `main`, merge về cả `main` và `develop` |
+
+Không commit thẳng lên `main` và `develop`. Ngoại lệ duy nhất là commit khởi tạo repo.
+
+## Đồng bộ và xử lý conflict
+
+- Nhánh **chưa push**: `git rebase develop`.
+- Nhánh **đã push**: `git merge develop`. Không rebase, vì sẽ phải force push.
+- Giải quyết conflict ở máy và chạy lại test trước khi mở hoặc cập nhật PR.
+
+## Commit
+
+Theo Conventional Commits: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`. Mỗi commit là một thay đổi logic hoàn chỉnh. Ví dụ: `feat(bookings): reject overlapping room bookings`.
+
+## Quy trình một thay đổi
+
+1. Có Acceptance Criteria rõ ràng.
+2. Viết test và chạy thấy đỏ đúng lý do.
+3. Viết code vừa đủ để test xanh, rồi refactor trong phạm vi.
+4. Chạy lint, typecheck, test và build.
+5. Tự đọc lại `git diff`, mở PR theo mẫu.
+
+## Quy tắc code
+
+- TypeScript strict, không dùng `any`. Validate mọi dữ liệu vào từ bên ngoài.
+- SQL luôn bind tham số; không nối chuỗi.
+- Lọc thời gian theo khoảng nửa mở: `>= từ` và `< đến`. Không dùng `BETWEEN` cho cột thời gian.
+- Không `SELECT *`. `UPDATE`/`DELETE` phải có `WHERE` đã kiểm tra.
+- Không sửa migration đã merge; tạo migration mới.
+- Không xóa, bỏ qua hoặc nới lỏng test để CI xanh.
+- Không commit secret, dữ liệu thật hoặc địa chỉ server.
+
+Tên biến, bảng và API dùng tiếng Anh. Mô tả PR dùng tiếng Việt.
