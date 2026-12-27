@@ -48,6 +48,14 @@ docker compose exec api node dist/cli/create-admin.js
 
 Mở http://localhost:8080. Lệnh thứ hai hỏi thông tin quản trị viên đầu tiên và chỉ cần chạy một lần.
 
+Muốn có sẵn phòng, người dùng và lịch họp giả để thử (không chạy được khi `NODE_ENV=production`):
+
+```sh
+docker compose exec api node dist/cli/seed.js
+```
+
+Đăng nhập bằng `admin@meetdibs.test`; mật khẩu chung của các tài khoản mẫu ở `apps/api/src/seed/seed.ts`. Khi phát triển thì dùng `npm run db:seed`.
+
 ### Phát triển
 
 Cần thêm Node 24 (từ 24.7).
