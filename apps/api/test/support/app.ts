@@ -1,6 +1,7 @@
 import type { LoggerService, Type } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { createApp } from '../../src/app.js';
+import type { Clock } from '../../src/platform/clock.js';
 import { loadConfig } from '../../src/platform/config.js';
 import { createTestDatabase } from './database.js';
 
@@ -18,10 +19,11 @@ export class MemoryLogger implements LoggerService {
 interface Options {
   env?: Record<string, string>;
   controllers?: Type[];
+  clock?: Clock;
 }
 
 /** The real app on its own database, configured exactly as in production. */
-export async function startApp({ env = {}, controllers = [] }: Options = {}) {
+export async function startApp({ env = {}, controllers = [], clock }: Options = {}) {
   const database = await createTestDatabase();
   const logger = new MemoryLogger();
   const config = loadConfig({
@@ -30,7 +32,11 @@ export async function startApp({ env = {}, controllers = [] }: Options = {}) {
     DATABASE_URL: database.url('meetdibs_app'),
     ...env,
   });
-  const app: NestExpressApplication = await createApp(config, { logger, controllers });
+  const app: NestExpressApplication = await createApp(config, {
+    logger,
+    controllers,
+    ...(clock && { clock }),
+  });
   await app.listen(0, '127.0.0.1');
   return {
     app,

@@ -3,11 +3,13 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AppError } from '../../src/platform/errors.js';
+import { Access } from '../../src/platform/http/access.js';
 import { ZodPipe } from '../../src/platform/http/zod.pipe.js';
-import { startApp } from '../support/app.js';
+import { startApp, WEB } from '../support/app.js';
 
 const Echo = z.strictObject({ name: z.string().min(1), size: z.number().int().optional() });
 
+@Access('PUBLIC')
 @Controller('probe')
 class ProbeController {
   @Post()
@@ -36,7 +38,7 @@ describe('HTTP conventions', () => {
   const post = (body: string | object) =>
     request(running.server)
       .post('/api/v1/probe')
-      .set('Content-Type', 'application/json')
+      .set({ 'Content-Type': 'application/json', Origin: WEB })
       .send(body);
 
   const expectError = (response: request.Response, status: number, code: string) => {
@@ -102,7 +104,7 @@ describe('HTTP conventions', () => {
   it('logs each request without query, cookies or body', async () => {
     const response = await request(running.server)
       .post('/api/v1/probe?email=an@example.test')
-      .set('Cookie', 'session=cookie-secret')
+      .set({ Cookie: 'session=cookie-secret', Origin: WEB })
       .send({ name: 'body-secret' });
     await expect
       .poll(() => running.logger.lines.some((l) => l.includes(response.headers['x-request-id']!)))
