@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post } from '@nestjs/common';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
@@ -15,6 +15,11 @@ class ProbeController {
   @Post()
   echo(@Body(new ZodPipe(Echo)) body: z.infer<typeof Echo>) {
     return body;
+  }
+
+  @Get('item/:id')
+  item(@Param('id') id: string) {
+    return id;
   }
 
   @Get('crash')
@@ -70,6 +75,19 @@ describe('HTTP conventions', () => {
     const response = await post({ name: 'A', role: 'ADMIN' });
     expectError(response, 400, 'VALIDATION_FAILED');
     expect(response.body).toMatchObject({ details: { fields: [{ path: 'role' }] } });
+  });
+
+  it('rejects the null character, which PostgreSQL cannot store', async () => {
+    const response = await post({ name: 'A\0B' });
+    expectError(response, 400, 'VALIDATION_FAILED');
+    expect(response.body).toMatchObject({ details: { fields: [{ path: 'name' }] } });
+    // The same six characters typed as text are fine.
+    expect((await post({ name: 'A\\u0000B' })).status).toBe(201);
+  });
+
+  it('answers 400 to an address that cannot be decoded', async () => {
+    const response = await request(running.server).get('/api/v1/probe/item/%E0%A4%A');
+    expectError(response, 400, 'VALIDATION_FAILED');
   });
 
   it.each([
