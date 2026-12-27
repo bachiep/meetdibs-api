@@ -1,7 +1,8 @@
 import 'reflect-metadata';
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module.js';
+import { ConsoleLogger } from '@nestjs/common';
+import { createApp } from './app.js';
+import { loadConfig } from './platform/config.js';
 
-const app = await NestFactory.create(AppModule);
-app.enableShutdownHooks();
-await app.listen(Number(process.env.API_PORT ?? 3000));
+const config = loadConfig(process.env);
+const app = await createApp(config, { logger: new ConsoleLogger({ json: true }) });
+await app.listen(config.port);

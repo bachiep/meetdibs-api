@@ -1,0 +1,41 @@
+import { z } from 'zod';
+
+const Env = z
+  .object({
+    NODE_ENV: z.enum(['development', 'test', 'production']),
+    API_PORT: z.coerce.number().int().min(1).max(65_535).default(3000),
+    APP_URL: z.url({ protocol: /^https?$/ }),
+    DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
+    // Set only when Nginx is in front: the client address is then read from the header Nginx sets.
+    BEHIND_PROXY: z.stringbool().default(false),
+  })
+  .refine((env) => env.NODE_ENV !== 'production' || env.APP_URL.startsWith('https:'), {
+    path: ['APP_URL'],
+  });
+
+/** Everything the app reads from its environment. Used as the injection token as well. */
+export abstract class Config {
+  abstract readonly port: number;
+  abstract readonly webOrigin: string;
+  abstract readonly secureCookies: boolean;
+  abstract readonly databaseUrl: string;
+  abstract readonly behindProxy: boolean;
+}
+
+export function loadConfig(source: Record<string, string | undefined>): Config {
+  const parsed = Env.safeParse(source);
+  if (!parsed.success) {
+    // Names only: a wrong value may be a password pasted in the wrong place.
+    const names = new Set(parsed.error.issues.map((issue) => String(issue.path[0])));
+    throw new Error(`Missing or invalid environment variables: ${[...names].sort().join(', ')}`);
+  }
+  const env = parsed.data;
+  const web = new URL(env.APP_URL);
+  return {
+    port: env.API_PORT,
+    webOrigin: web.origin,
+    secureCookies: web.protocol === 'https:',
+    databaseUrl: env.DATABASE_URL,
+    behindProxy: env.BEHIND_PROXY,
+  };
+}
