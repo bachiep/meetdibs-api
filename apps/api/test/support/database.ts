@@ -26,6 +26,7 @@ export async function createTestDatabase() {
     `GRANT CONNECT ON DATABASE ${name} TO meetdibs_app`,
   );
   return {
+    name,
     url: (role: Role) => urlFor(role, name),
     drop: () => asAdmin(`DROP DATABASE ${name} WITH (FORCE)`),
   };
