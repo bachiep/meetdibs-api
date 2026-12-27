@@ -4,7 +4,7 @@
 
 MeetDibs là nền tảng đặt phòng họp nội bộ, giải quyết hai vấn đề: đặt trùng phòng/thiết bị và phòng bị giữ nhưng không ai dùng.
 
-**Trạng thái:** đang khởi tạo, chưa có phiên bản chạy được.
+**Trạng thái:** đang dựng nền móng. Đã có database, đăng nhập và phân quyền ở API; chưa có giao diện và chức năng đặt phòng.
 
 ## Tính năng dự kiến cho MVP
 
@@ -37,7 +37,40 @@ flowchart LR
 
 ## Cách chạy
 
-Sẽ bổ sung khi có khung ứng dụng và Docker Compose.
+### Chạy cả hệ thống
+
+Cần Docker. Chép `.env.example` thành `.env`, thay các giá trị `change-me` (mật khẩu chỉ gồm chữ và số vì nằm trong URL), rồi:
+
+```sh
+docker compose up -d --build --wait
+docker compose exec api node dist/cli/create-admin.js
+```
+
+Mở http://localhost:8080. Lệnh thứ hai hỏi thông tin quản trị viên đầu tiên và chỉ cần chạy một lần.
+
+### Phát triển
+
+Cần thêm Node 24 (từ 24.7).
+
+```sh
+npm ci
+npm run db:up         # chỉ bật database
+npm run db:migrate
+npm run dev -w @meetdibs/api
+npm run dev -w @meetdibs/web
+```
+
+### Kiểm tra
+
+```sh
+npm run db:test:up    # database riêng cho test, nằm trong bộ nhớ
+npm test
+npm run lint
+npm run typecheck
+npm run db:types:check
+```
+
+Đổi migration thì chạy `npm run db:types` để sinh lại kiểu dữ liệu.
 
 ## Đóng góp
 
