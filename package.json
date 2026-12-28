@@ -21,7 +21,8 @@
     "db:test:down": "docker compose -f compose.test.yaml down",
     "db:types": "npm run db:types -w @meetdibs/api",
     "db:types:check": "npm run db:types:check -w @meetdibs/api",
-    "create-admin": "npm run create-admin -w @meetdibs/api"
+    "create-admin": "npm run create-admin -w @meetdibs/api",
+    "db:seed": "npm run db:seed -w @meetdibs/api"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

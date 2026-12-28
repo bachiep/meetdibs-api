@@ -41,6 +41,7 @@ jobs:
           sed "s/change-me/$(openssl rand -hex 16)/" .env.example > .env
           docker compose up -d --build --wait
       - run: ./docker/smoke-test.sh http://localhost:8080
+      - run: docker compose exec -T api node dist/cli/seed.js
       - name: Show logs
         if: failure()
         run: docker compose logs --no-color
