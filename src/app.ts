@@ -2,6 +2,7 @@ import { Module, type LoggerService, type Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import cookieParser from 'cookie-parser';
+import { BookingModule } from './booking/booking.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
 import { IdentityModule } from './identity/identity.module.js';
 import { systemClock, type Clock } from './platform/clock.js';
@@ -27,7 +28,12 @@ export async function createApp(
   const app = await NestFactory.create<NestExpressApplication>(
     {
       module: AppModule,
-      imports: [PlatformModule.register(config, clock), IdentityModule, CatalogModule],
+      imports: [
+        PlatformModule.register(config, clock),
+        IdentityModule,
+        CatalogModule,
+        BookingModule,
+      ],
       controllers,
     },
     { logger, bodyParser: false, abortOnError: false },
