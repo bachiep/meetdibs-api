@@ -1,8 +1,10 @@
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { sql } from 'kysely';
+import { Access } from '../http/access.js';
 import { Database } from '../database/database.js';
 
+@Access('PUBLIC')
 @Controller('health')
 export class HealthController {
   constructor(private readonly db: Database) {}
