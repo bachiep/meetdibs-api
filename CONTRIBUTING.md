@@ -29,6 +29,14 @@ Theo Conventional Commits: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`. M
 4. Chạy lint, typecheck, test và build.
 5. Tự đọc lại `git diff`, mở PR theo mẫu.
 
+## Thay đổi cần cả hai repo
+
+API và giao diện nằm ở hai repo: `meetdibs-api` và `meetdibs-web`.
+
+1. Merge PR của API trước. API mới phải còn chạy được với giao diện đang có.
+2. Merge PR của giao diện sau. Hai PR dẫn link tới nhau.
+3. Muốn bỏ một trường hay một đường dẫn của API: bỏ ở giao diện trước, ở API sau.
+
 ## Quy tắc code
 
 - TypeScript strict, không dùng `any`. Validate mọi dữ liệu vào từ bên ngoài.

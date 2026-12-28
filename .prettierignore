@@ -5,4 +5,4 @@ docs-local
 package-lock.json
 references
 *.md
-apps/api/src/platform/database/schema.ts
+src/platform/database/schema.ts

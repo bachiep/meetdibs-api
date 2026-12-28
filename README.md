@@ -1,8 +1,10 @@
-# MeetDibs – Smart Meeting Room Booking Platform
+# MeetDibs API
 
 > Đặt phòng không trùng lịch — giữ chỗ đúng lúc, giải phóng phòng thông minh.
 
 MeetDibs là nền tảng đặt phòng họp nội bộ, giải quyết hai vấn đề: đặt trùng phòng/thiết bị và phòng bị giữ nhưng không ai dùng.
+
+Repo này là **backend**: API, database và migration. Giao diện ở repo [meetdibs-web](https://github.com/bachiep/meetdibs-web).
 
 **Trạng thái:** đang dựng nền móng. Đã có database, đăng nhập và phân quyền ở API; chưa có giao diện và chức năng đặt phòng.
 
@@ -29,24 +31,25 @@ MeetDibs là nền tảng đặt phòng họp nội bộ, giải quyết hai v�
 ```mermaid
 flowchart LR
   U[Trình duyệt] -->|HTTPS / WebSocket| N[Reverse proxy]
-  N --> F[Frontend tĩnh]
-  N --> B[Backend NestJS]
+  N --> F[Giao diện: meetdibs-web]
+  N --> B[API: repo này]
   B --> D[(PostgreSQL 18)]
   B --> M[Dịch vụ email]
 ```
 
 ## Cách chạy
 
-### Chạy cả hệ thống
+Cần Docker. Chép `.env.example` thành `.env`, thay các giá trị `change-me` (mật khẩu chỉ gồm chữ và số vì nằm trong URL).
 
-Cần Docker. Chép `.env.example` thành `.env`, thay các giá trị `change-me` (mật khẩu chỉ gồm chữ và số vì nằm trong URL), rồi:
+### Chạy API bằng Docker
 
 ```sh
 docker compose up -d --build --wait
 docker compose exec api node dist/cli/create-admin.js
 ```
 
-Mở http://localhost:8080. Lệnh thứ hai hỏi thông tin quản trị viên đầu tiên và chỉ cần chạy một lần.
+API ở http://localhost:3000. Lệnh thứ hai hỏi thông tin quản trị viên đầu tiên và chỉ cần chạy một lần.
+Muốn dùng trên trình duyệt thì chạy tiếp repo `meetdibs-web`, rồi mở http://localhost:8080.
 
 Muốn có sẵn phòng, người dùng và lịch họp giả để thử (không chạy được khi `NODE_ENV=production`):
 
@@ -54,18 +57,17 @@ Muốn có sẵn phòng, người dùng và lịch họp giả để thử (khô
 docker compose exec api node dist/cli/seed.js
 ```
 
-Đăng nhập bằng `admin@meetdibs.test`; mật khẩu chung của các tài khoản mẫu ở `apps/api/src/seed/seed.ts`. Khi phát triển thì dùng `npm run db:seed`.
+Đăng nhập bằng `admin@meetdibs.test`; mật khẩu chung của các tài khoản mẫu ở `src/seed/seed.ts`. Khi phát triển thì dùng `npm run db:seed`.
 
 ### Phát triển
 
-Cần thêm Node 24 (từ 24.7).
+Cần thêm Node 24 (từ 24.7). API bằng Docker cũng dùng cổng 3000, nên tắt nó trước: `docker compose stop api`.
 
 ```sh
 npm ci
 npm run db:up         # chỉ bật database
 npm run db:migrate
-npm run dev -w @meetdibs/api
-npm run dev -w @meetdibs/web
+npm run dev
 ```
 
 ### Kiểm tra

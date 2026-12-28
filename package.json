@@ -1,34 +1,54 @@
 {
-  "name": "meetdibs",
+  "name": "meetdibs-api",
   "private": true,
   "type": "module",
-  "workspaces": [
-    "apps/*",
-    "packages/*"
-  ],
   "engines": {
     "node": ">=24.7 <25"
   },
   "scripts": {
+    "dev": "nest start --watch --env-file .env",
+    "build": "nest build",
+    "start": "node --env-file-if-exists=.env dist/main.js",
     "lint": "eslint . --max-warnings 0 && prettier --check .",
     "format": "prettier --write .",
-    "typecheck": "npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
     "db:up": "docker compose up -d --wait db",
-    "db:migrate": "npm run db:migrate -w @meetdibs/api",
+    "db:migrate": "npm run build && node --env-file-if-exists=.env dist/cli/migrate.js",
     "db:test:up": "docker compose -f compose.test.yaml up -d --wait",
     "db:test:down": "docker compose -f compose.test.yaml down",
-    "db:types": "npm run db:types -w @meetdibs/api",
-    "db:types:check": "npm run db:types:check -w @meetdibs/api",
-    "create-admin": "npm run create-admin -w @meetdibs/api",
-    "db:seed": "npm run db:seed -w @meetdibs/api"
+    "db:types": "kysely-codegen --dialect postgres --url postgresql://meetdibs_owner:test@127.0.0.1:5434/meetdibs_template --exclude-pattern \"kysely_*\" --out-file src/platform/database/schema.ts",
+    "db:types:check": "kysely-codegen --dialect postgres --url postgresql://meetdibs_owner:test@127.0.0.1:5434/meetdibs_template --exclude-pattern \"kysely_*\" --out-file src/platform/database/schema.ts --verify",
+    "create-admin": "npm run build && node --env-file-if-exists=.env dist/cli/create-admin.js",
+    "db:seed": "npm run build && node --env-file-if-exists=.env dist/cli/seed.js"
+  },
+  "dependencies": {
+    "@nestjs/common": "12.7.6",
+    "@nestjs/core": "12.7.6",
+    "@nestjs/platform-express": "12.7.6",
+    "cookie-parser": "1.4.7",
+    "kysely": "0.29.10",
+    "pg": "8.23.1",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "zod": "4.6.7"
   },
   "devDependencies": {
+    "@nestjs/cli": "12.1.0",
+    "@nestjs/testing": "12.7.6",
+    "@swc/core": "1.16.32",
+    "@types/cookie-parser": "1.4.10",
+    "@types/express": "5.0.6",
     "@types/node": "24.19.5",
+    "@types/pg": "8.23.1",
+    "@types/supertest": "7.2.1",
     "eslint": "10.17.0",
+    "kysely-codegen": "0.20.0",
     "prettier": "3.10.3",
+    "supertest": "7.3.2",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.77.0"
+    "typescript-eslint": "8.77.0",
+    "unplugin-swc": "2.0.0",
+    "vitest": "5.1.2"
   }
 }
