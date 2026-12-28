@@ -1,4 +1,6 @@
+import { sql } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
+import { DatabaseError } from 'pg';
 import { z } from 'zod';
 import type { Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
@@ -18,6 +20,18 @@ export const Room = z.strictObject({
 });
 export type Room = z.infer<typeof Room>;
 export const RoomList = z.strictObject({ items: z.array(Room), total: z.int() });
+
+export const NewRoom = z.strictObject({
+  name: z.string().trim().min(1).max(100),
+  capacity: z.int().min(1).max(1000),
+  location: z.string().trim().min(1).max(200).nullable().optional(),
+  description: z.string().trim().min(1).max(1000).nullable().optional(),
+});
+export type NewRoom = z.infer<typeof NewRoom>;
+export const RoomChanges = NewRoom.partial().refine((changes) =>
+  Object.values(changes).some((value) => value !== undefined),
+);
+export type RoomChanges = z.infer<typeof RoomChanges>;
 
 /** Retired rooms are for administrators only; anyone else is told they do not exist. */
 interface Viewer {
@@ -72,8 +86,43 @@ export async function listRooms(
   return { items, total: count.total };
 }
 
+const noSuchRoom = () => new AppError('NOT_FOUND', 'Không tìm thấy phòng.');
+
 export async function getRoom(db: Queryable, viewer: Viewer, id: string): Promise<Room> {
   const room = await selectRooms(db, viewer).where('r.id', '=', id).executeTakeFirst();
-  if (!room) throw new AppError('NOT_FOUND', 'Không tìm thấy phòng.');
+  if (!room) throw noSuchRoom();
   return room;
+}
+
+export async function addRoom(db: Queryable, room: NewRoom): Promise<Room> {
+  const { id } = await db
+    .insertInto('rooms')
+    .values(room)
+    .returning('id')
+    .executeTakeFirstOrThrow()
+    .catch(refuseTakenName);
+  return getRoom(db, { seesRetired: true }, id);
+}
+
+/** Changes only the fields that were sent. */
+export async function changeRoom(db: Queryable, id: string, changes: RoomChanges): Promise<Room> {
+  const changed = await db
+    .updateTable('rooms')
+    .set({ ...changes, updated_at: sql`now()` })
+    .where('id', '=', id)
+    .returning('id')
+    .executeTakeFirst()
+    .catch(refuseTakenName);
+  if (!changed) throw noSuchRoom();
+  return getRoom(db, { seesRetired: true }, id);
+}
+
+// Left to the database: checking first would let two people add the same name at the same time.
+function refuseTakenName(error: unknown): never {
+  if (error instanceof DatabaseError && error.constraint === 'rooms_name_lower_key') {
+    throw new AppError('VALIDATION_FAILED', 'Tên phòng đã được dùng.', {
+      fields: [{ path: 'name', reason: 'taken' }],
+    });
+  }
+  throw error;
 }

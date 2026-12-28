@@ -32,6 +32,8 @@ const EXPECTED = {
   'PUT users/:id/roles': ['ADMIN'],
   'GET rooms': 'SIGNED_IN',
   'GET rooms/:id': 'SIGNED_IN',
+  'POST rooms': ['ADMIN'],
+  'PATCH rooms/:id': ['ADMIN'],
 };
 
 describe('US-20 who may call what', () => {
