@@ -19,6 +19,7 @@
     "db:test:down": "docker compose -f compose.test.yaml down",
     "db:types": "kysely-codegen --dialect postgres --url postgresql://meetdibs_owner:test@127.0.0.1:5434/meetdibs_template --exclude-pattern \"kysely_*\" --out-file src/platform/database/schema.ts",
     "db:types:check": "kysely-codegen --dialect postgres --url postgresql://meetdibs_owner:test@127.0.0.1:5434/meetdibs_template --exclude-pattern \"kysely_*\" --out-file src/platform/database/schema.ts --verify",
+    "openapi": "npm run build && node dist/cli/openapi.js && prettier --write openapi.json",
     "create-admin": "npm run build && node --env-file-if-exists=.env dist/cli/create-admin.js",
     "db:seed": "npm run build && node --env-file-if-exists=.env dist/cli/seed.js"
   },
