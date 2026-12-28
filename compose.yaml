@@ -1,4 +1,5 @@
-# The whole system on one machine, for development and trying it out: http://localhost:8080
+# Database and API for development. The web app lives in the meetdibs-web repository and joins
+# this network, so start this one first.
 name: meetdibs
 
 services:
@@ -21,7 +22,7 @@ services:
       retries: 30
 
   migrate:
-    build: { context: ., target: api }
+    build: .
     command: ['node', 'dist/cli/migrate.js']
     environment:
       MIGRATION_DATABASE_URL: postgresql://meetdibs_owner:${OWNER_PASSWORD}@db:5432/meetdibs
@@ -29,7 +30,9 @@ services:
       db: { condition: service_healthy }
 
   api:
-    build: { context: ., target: api }
+    build: .
+    ports:
+      - '127.0.0.1:3000:3000'
     environment:
       NODE_ENV: development # production requires https
       APP_URL: http://localhost:8080
@@ -49,12 +52,9 @@ services:
       timeout: 3s
       retries: 10
 
-  web:
-    build: { context: ., target: web }
-    ports:
-      - '127.0.0.1:8080:8080'
-    depends_on:
-      api: { condition: service_healthy }
+networks:
+  default:
+    name: meetdibs
 
 volumes:
   pgdata:
