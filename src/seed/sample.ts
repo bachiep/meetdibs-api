@@ -184,8 +184,6 @@ export const ROOMS = [
   { name: 'Phượng Vỹ', location: 'Tầng 3', capacity: 8, status: 'MAINTENANCE' },
 ];
 
-export const EQUIPMENT_TYPES = ['Máy chiếu', 'Màn hình TV', 'Loa hội nghị', 'Webcam', 'Bảng trắng'];
-
 export const FIXED_EQUIPMENT = [
   { type: 'Màn hình TV', room: 'Hoa Sen' },
   { type: 'Màn hình TV', room: 'Hoa Mai' },
@@ -214,14 +212,6 @@ export const MOBILE_EQUIPMENT = [
   'Webcam',
   'Bảng trắng',
   'Bảng trắng',
-];
-
-export const CANCEL_REASONS = [
-  { code: 'CHANGED_PLAN', name: 'Thay đổi kế hoạch' },
-  { code: 'NOT_ENOUGH_PEOPLE', name: 'Không đủ người tham dự' },
-  { code: 'MOVED_ONLINE', name: 'Chuyển sang họp trực tuyến' },
-  { code: 'BOOKED_BY_MISTAKE', name: 'Đặt nhầm' },
-  { code: 'OTHER', name: 'Lý do khác' },
 ];
 
 export const TITLES = [

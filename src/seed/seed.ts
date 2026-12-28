@@ -3,16 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { hashPassword } from '../identity/password.js';
 import { grantRoles } from '../identity/roles.js';
 import type { Database } from '../platform/database/database.js';
-import {
-  CANCEL_REASONS,
-  DEPARTMENTS,
-  EQUIPMENT_TYPES,
-  FIXED_EQUIPMENT,
-  MOBILE_EQUIPMENT,
-  PEOPLE,
-  ROOMS,
-  TITLES,
-} from './sample.js';
+import { DEPARTMENTS, FIXED_EQUIPMENT, MOBILE_EQUIPMENT, PEOPLE, ROOMS, TITLES } from './sample.js';
 
 /** Shared by every sample account. Harmless because sample data is refused in production. */
 export const SEED_PASSWORD = 'meetdibs sample data';
@@ -90,8 +81,7 @@ export async function seed(
     const rooms = ROOMS.map((room) => ({ id: randomUUID(), ...room }));
     await trx.insertInto('rooms').values(rooms).execute();
 
-    const types = EQUIPMENT_TYPES.map((name) => ({ id: randomUUID(), name }));
-    await trx.insertInto('equipment_types').values(types).execute();
+    const types = await trx.selectFrom('equipment_types').select(['id', 'name']).execute();
     const typeId = (name: string) => types.find((type) => type.name === name)!.id;
     const asset = (i: number) => `TB-${String(i + 1).padStart(3, '0')}`;
     const fixed = FIXED_EQUIPMENT.map(({ type, room }, i) => ({
@@ -113,8 +103,7 @@ export async function seed(
       .values([...fixed, ...mobile])
       .execute();
 
-    const reasons = CANCEL_REASONS.map((reason) => ({ id: randomUUID(), ...reason }));
-    await trx.insertInto('cancel_reasons').values(reasons).execute();
+    const reasons = await trx.selectFrom('cancel_reasons').select('id').orderBy('code').execute();
 
     const active = people.filter(({ status }) => status === 'ACTIVE');
     const organizers = active.filter(({ roles }) => roles.includes('ORGANIZER'));

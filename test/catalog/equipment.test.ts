@@ -1,0 +1,232 @@
+import { randomUUID } from 'node:crypto';
+import request from 'supertest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { startApp, WEB } from '../support/app.js';
+import { connectOwner, PASSWORD, type Role } from '../support/people.js';
+import { addDevice, addSharedRooms } from '../support/rooms.js';
+
+interface Device {
+  id: string;
+  type: { id: string; name: string };
+  assetCode: string;
+  name: string;
+  room: { id: string; name: string } | null;
+  status: string;
+}
+
+const wrong = (path: string, reason: string) => ({
+  code: 'VALIDATION_FAILED',
+  details: { fields: [{ path, reason }] },
+});
+
+describe('US-14 equipment', () => {
+  let running: Awaited<ReturnType<typeof startApp>>;
+  let owner: Awaited<ReturnType<typeof connectOwner>>;
+  let rooms: Awaited<ReturnType<typeof addSharedRooms>>;
+  let types: Record<string, string>;
+  let admin: string;
+  let organizer: string;
+
+  const signInAs = async (role: Role) => {
+    const { email } = await owner.addUser({ roles: [role] });
+    const response = await request(running.server)
+      .post('/api/v1/auth/login')
+      .set('Origin', WEB)
+      .send({ email, password: PASSWORD })
+      .expect(200);
+    return response.get('Set-Cookie')![0]!.split(';')[0]!;
+  };
+  const get = (path: string, cookie = admin) =>
+    request(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
+  const add = (body: object, cookie = admin) =>
+    request(running.server)
+      .post('/api/v1/equipment')
+      .set('Origin', WEB)
+      .set('Cookie', cookie)
+      .send(body);
+  const change = (id: string, body: object, cookie = admin) =>
+    request(running.server)
+      .patch(`/api/v1/equipment/${id}`)
+      .set('Origin', WEB)
+      .set('Cookie', cookie)
+      .send(body);
+  const listed = async (cookie = admin) => {
+    const response = await get('equipment?pageSize=100', cookie).expect(200);
+    return response.body as { items: Device[]; total: number };
+  };
+  const saved = async () =>
+    (await owner.db.query<object>('SELECT * FROM equipment ORDER BY id')).rows;
+  const webcam = (changes: object = {}) => ({
+    typeId: types.Webcam,
+    assetCode: 'WC-09',
+    name: 'Webcam 9',
+    ...changes,
+  });
+
+  beforeAll(async () => {
+    running = await startApp();
+    owner = await connectOwner(running.database.url('meetdibs_owner'));
+    admin = await signInAs('ADMIN');
+    organizer = await signInAs('ORGANIZER');
+    const response = await get('equipment-types').expect(200);
+    const { items } = response.body as { items: { id: string; name: string }[] };
+    types = Object.fromEntries(items.map(({ id, name }) => [name, id]));
+  });
+  afterAll(async () => {
+    await owner.db.end();
+    await running.stop();
+  });
+  beforeEach(async () => {
+    await owner.db.query('TRUNCATE rooms, equipment CASCADE');
+    rooms = await addSharedRooms(owner.db);
+  });
+
+  it('gives everyone the kinds of equipment, by name', async () => {
+    const response = await get('equipment-types', organizer).expect(200);
+    const { items } = response.body as { items: { name: string }[] };
+    expect(items.map(({ name }) => name).sort()).toEqual(
+      ['Bảng trắng', 'Loa hội nghị', 'Màn hình TV', 'Máy chiếu', 'Webcam'].sort(),
+    );
+  });
+
+  it('TC-2-25 adds a device that moves around and one that belongs to a room', async () => {
+    const mobile = await add(webcam({ assetCode: ' WC-09 ', name: ' Webcam 9 ' })).expect(201);
+    const { id, ...rest } = mobile.body as Device;
+    expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(rest).toEqual({
+      type: { id: types.Webcam, name: 'Webcam' },
+      assetCode: 'WC-09',
+      name: 'Webcam 9',
+      room: null,
+      status: 'ACTIVE',
+    });
+
+    const projector = { typeId: types['Máy chiếu'], assetCode: 'MC-DAO', name: 'Máy chiếu' };
+    const fixed = await add({ ...projector, roomId: rooms.hoaDao.id }).expect(201);
+    expect((fixed.body as Device).room).toEqual({ id: rooms.hoaDao.id, name: 'Hoa Đào' });
+    const room = await get(`rooms/${rooms.hoaDao.id}`).expect(200);
+    expect((room.body as { equipment: unknown }).equipment).toEqual([
+      { type: 'Máy chiếu', count: 1 },
+    ]);
+  });
+
+  it('TC-2-26 names the one field that is wrong', async () => {
+    const before = await saved();
+    for (const assetCode of ['MC-LAN', ' mc-lan ']) {
+      const answer = await add(webcam({ assetCode })).expect(400);
+      expect(answer.body).toMatchObject(wrong('assetCode', 'taken'));
+    }
+    const unknownType = await add(webcam({ typeId: randomUUID() })).expect(400);
+    expect(unknownType.body).toMatchObject(wrong('typeId', 'unknown'));
+    const unknownRoom = await add(webcam({ roomId: randomUUID() })).expect(400);
+    expect(unknownRoom.body).toMatchObject(wrong('roomId', 'unknown'));
+    for (const [path, value] of [
+      ['assetCode', '   '],
+      ['assetCode', 'a'.repeat(51)],
+      ['name', ''],
+      ['name', 'a'.repeat(101)],
+    ] as const) {
+      const answer = await add(webcam({ [path]: value })).expect(400);
+      const { details } = answer.body as { details: { fields: { path: string }[] } };
+      expect(details.fields.map((field) => field.path)).toEqual([path]);
+    }
+    expect(await saved()).toEqual(before);
+  });
+
+  it('lets one of two administrators have the same asset code', async () => {
+    for (let round = 0; round < 10; round++) {
+      const body = webcam({ assetCode: `WC-${round}` });
+      const answers = await Promise.all([add(body), add(body)]);
+      expect(answers.map(({ status }) => status).sort()).toEqual([201, 400]);
+    }
+  });
+
+  it('TC-2-27 refuses to put a device in a retired room', async () => {
+    const before = await saved();
+    const answer = await add(webcam({ roomId: rooms.phongCu.id })).expect(409);
+    expect(answer.body).toMatchObject({ code: 'INVALID_STATE' });
+    expect(await saved()).toEqual(before);
+    await add(webcam({ roomId: rooms.phuongVy.id })).expect(201); // under maintenance is fine
+  });
+
+  it('never puts a device in a room that is being retired', async () => {
+    await owner.db.query('BEGIN');
+    await owner.db.query("UPDATE rooms SET status = 'INACTIVE' WHERE id = $1", [rooms.hoaSen.id]);
+    const waiting = add(webcam({ roomId: rooms.hoaSen.id })).then((response) => response);
+    await new Promise((resolve) => setTimeout(resolve, 200));
+    await owner.db.query('COMMIT');
+    expect((await waiting).body).toMatchObject({ code: 'INVALID_STATE' });
+  });
+
+  it('changes only the fields that were sent, and keeps its own asset code', async () => {
+    const { id } = (await add(webcam({ roomId: rooms.hoaMai.id })).expect(201)).body as Device;
+    const renamed = await change(id, { name: 'Webcam phòng Mai', assetCode: 'wc-09' }).expect(200);
+    expect(renamed.body).toEqual({
+      id,
+      type: { id: types.Webcam, name: 'Webcam' },
+      assetCode: 'wc-09',
+      name: 'Webcam phòng Mai',
+      room: { id: rooms.hoaMai.id, name: 'Hoa Mai' },
+      status: 'ACTIVE',
+    });
+    const taken = await change(id, { assetCode: 'MC-LAN' }).expect(400);
+    expect(taken.body).toMatchObject(wrong('assetCode', 'taken'));
+  });
+
+  it('refuses fields that need a look at the schedule first', async () => {
+    const before = await saved();
+    for (const body of [{}, { status: 'INACTIVE' }, { roomId: null }, { typeId: types.Webcam }]) {
+      await change(rooms.projector, body).expect(400);
+    }
+    await add(webcam({ status: 'MAINTENANCE' })).expect(400);
+    await change(randomUUID(), { name: 'Webcam' }).expect(404);
+    await change('khong-phai-ma', { name: 'Webcam' }).expect(400);
+    expect(await saved()).toEqual(before);
+  });
+
+  it('lists devices by kind then asset code, page by page', async () => {
+    await add(webcam()).expect(201);
+    const { items, total } = await listed();
+    expect(total).toBe(4);
+    expect(items.map(({ assetCode }) => assetCode).sort()).toEqual([
+      'MC-CUC',
+      'MC-LAN',
+      'TV-SEN',
+      'WC-09',
+    ]);
+    const projectors = items.filter(({ type }) => type.name === 'Máy chiếu');
+    expect(projectors.map(({ assetCode }) => assetCode)).toEqual(['MC-CUC', 'MC-LAN']);
+    const second = await get('equipment?page=2&pageSize=3').expect(200);
+    expect(second.body).toEqual({ items: items.slice(3), total: 4 });
+  });
+
+  it('shows retired devices, and devices in retired rooms, to administrators only', async () => {
+    await addDevice(owner.db, { type: 'Webcam', code: 'WC-CU', status: 'INACTIVE' });
+    await addDevice(owner.db, { type: 'Webcam', code: 'WC-PC', roomId: rooms.phongCu.id });
+    await addDevice(owner.db, { type: 'Webcam', code: 'WC-BT', status: 'MAINTENANCE' });
+    const codes = ({ items }: { items: Device[] }) => items.map(({ assetCode }) => assetCode);
+    const all = await listed();
+    expect(codes(all)).toEqual(expect.arrayContaining(['WC-CU', 'WC-PC', 'WC-BT']));
+    expect(all.total).toBe(6);
+    const some = await listed(organizer);
+    expect(codes(some)).toContain('WC-BT');
+    expect(codes(some)).not.toContain('WC-CU');
+    expect(codes(some)).not.toContain('WC-PC');
+    expect(some.total).toBe(4);
+  });
+
+  it('TC-2-31 lets only administrators add and change', async () => {
+    const before = await saved();
+    const participant = await signInAs('PARTICIPANT');
+    for (const [cookie, code] of [
+      [organizer, 'FORBIDDEN'],
+      [participant, 'FORBIDDEN'],
+      ['', 'UNAUTHENTICATED'],
+    ] as const) {
+      expect((await add(webcam(), cookie)).body).toMatchObject({ code });
+      expect((await change(rooms.projector, { name: 'X' }, cookie)).body).toMatchObject({ code });
+    }
+    for (const path of ['equipment', 'equipment-types']) await get(path, '').expect(401);
+    expect(await saved()).toEqual(before);
+  });
+});
