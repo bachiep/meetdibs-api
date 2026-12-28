@@ -13,6 +13,7 @@ const CALLS = 200;
 /**
  * 100 rooms with 10 meetings a day for 250 days, 160 of them in the past. Each room is taken 10
  * hours out of 14 and the free hours differ, so that every search finds some rooms and not others.
+ * Every room has one built-in device, and the first 50 rooms take a movable one to each meeting.
  */
 const FILL = `
   INSERT INTO rooms (name, capacity)
@@ -37,12 +38,31 @@ const FILL = `
          CASE WHEN is_past THEN start_at END, CASE WHEN is_past THEN (SELECT id FROM users LIMIT 1) END,
          CASE WHEN is_past THEN end_at END, CASE WHEN is_past THEN end_at END
   FROM slots, LATERAL (SELECT end_at < '2026-12-28 14:03+07' AS is_past) AS past;
+
+  CREATE TEMP TABLE numbered AS
+  SELECT room.id AS room_id, room.n, type.id AS type_id
+  FROM (SELECT id, row_number() OVER (ORDER BY id) AS n FROM rooms) AS room
+  JOIN (SELECT id, row_number() OVER (ORDER BY name) AS n FROM equipment_types) AS type
+    ON type.n = 1 + room.n % 5;
+
+  INSERT INTO equipment (equipment_type_id, asset_code, name, fixed_room_id)
+  SELECT type_id, 'FIXED-' || n, 'Built-in', room_id FROM numbered
+  UNION ALL
+  SELECT type_id, 'MOVABLE-' || n, 'Movable', NULL FROM numbered WHERE n <= 50;
+
+  INSERT INTO equipment_bookings (meeting_id, equipment_id, start_at, end_at, status)
+  SELECT slots.id, equipment.id, start_at, end_at,
+         CASE WHEN end_at < '2026-12-28 14:03+07' THEN 'RELEASED' ELSE 'RESERVED' END
+  FROM slots
+  JOIN numbered USING (room_id)
+  JOIN equipment ON asset_code = 'MOVABLE-' || n;
 `;
 
 let running: Awaited<ReturnType<typeof startApp>>;
 let owner: Awaited<ReturnType<typeof connectOwner>>;
 let base: string;
 let cookie: string;
+let types: string[];
 
 beforeAll(async () => {
   running = await startApp({ clock: { now: () => NOW } });
@@ -50,6 +70,8 @@ beforeAll(async () => {
   const { email } = await owner.addUser({ roles: ['ORGANIZER'] });
   await owner.db.query(FILL);
   await owner.db.query('VACUUM ANALYZE');
+  const list = await owner.db.query<{ id: string }>('SELECT id FROM equipment_types ORDER BY name');
+  types = list.rows.map(({ id }) => id);
 
   base = `${await running.app.getUrl()}/api/v1`;
   const login = await fetch(`${base}/auth/login`, {
@@ -64,7 +86,7 @@ afterAll(async () => {
   await running.stop();
 });
 
-/** A different day, hour, length and number of people each time. */
+/** A different day, hour, length, number of people and pair of devices each time. */
 function search(n: number) {
   const startAt = new Date('2026-12-29T07:00:00+07:00');
   startAt.setUTCDate(startAt.getUTCDate() + (n % 88));
@@ -74,6 +96,7 @@ function search(n: number) {
     startAt: startAt.toISOString(),
     endAt: endAt.toISOString(),
     attendees: String(1 + (n % 20)),
+    equipment: [`${types[n % 5]}:1`, `${types[(n + 1) % 5]}:${1 + (n % 3)}`],
   };
 }
 
@@ -86,7 +109,9 @@ it('TC-2-57 TR-17 answers 95% of searches within 500 ms', async () => {
   const times: number[] = [];
   let found = 0;
   for (let n = 0; n < CALLS; n++) {
-    const query = new URLSearchParams(search(n));
+    const { equipment, ...rest } = search(n);
+    const query = new URLSearchParams(rest);
+    for (const need of equipment) query.append('equipment', need);
     const start = performance.now();
     const response = await fetch(`${base}/rooms/availability?${query.toString()}`, {
       headers: { cookie },
@@ -103,7 +128,7 @@ it('TC-2-57 TR-17 answers 95% of searches within 500 ms', async () => {
   expect(times[Math.ceil(CALLS * 0.95) - 1]).toBeLessThan(500);
 }, 120_000);
 
-it('TC-2-57 TR-17 finds the overlap through an index', async () => {
+it('TC-2-57 TR-17 finds both overlaps through an index', async () => {
   const queries: CompiledQuery[] = [];
   const pool = new Pool({ connectionString: running.database.url('meetdibs_app') });
   const db = new Kysely({
@@ -111,13 +136,17 @@ it('TC-2-57 TR-17 finds the overlap through an index', async () => {
     log: ({ query }) => void queries.push(query),
   });
   await findRooms(db as Queryable, NOW, {} as CurrentUser, AvailabilityQuery.parse(search(12)));
-  const { sql, parameters } = queries[0]!;
-  const plan = await pool.query<{ 'QUERY PLAN': string }>(`EXPLAIN (ANALYZE, BUFFERS) ${sql}`, [
-    ...parameters,
-  ]);
+  const plans: string[] = [];
+  for (const { sql, parameters } of queries) {
+    const plan = await pool.query<{ 'QUERY PLAN': string }>(`EXPLAIN (ANALYZE, BUFFERS) ${sql}`, [
+      ...parameters,
+    ]);
+    plans.push(plan.rows.map((row) => row['QUERY PLAN']).join('\n'));
+  }
   await db.destroy();
-  const text = plan.rows.map((row) => row['QUERY PLAN']).join('\n');
-  console.log(text);
-  expect(text).toContain('room_bookings_no_overlap');
-  expect(text).not.toContain('Seq Scan on room_bookings');
+  console.log(plans.join('\n\n'));
+  expect(plans).toHaveLength(2);
+  expect(plans[0]).toContain('equipment_bookings_no_overlap');
+  expect(plans[1]).toContain('room_bookings_no_overlap');
+  expect(plans.join()).not.toMatch(/Seq Scan on (room|equipment)_bookings/);
 });

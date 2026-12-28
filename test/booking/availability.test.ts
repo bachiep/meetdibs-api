@@ -4,10 +4,16 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, WEB } from '../support/app.js';
 import { addMeeting } from '../support/meetings.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
-import { addRoom, addSharedRooms } from '../support/rooms.js';
+import { addDevice, addRoom, addSharedRooms } from '../support/rooms.js';
 
 interface Found {
-  rooms: { id: string; name: string; status: string }[];
+  rooms: {
+    id: string;
+    name: string;
+    status: string;
+    builtIn: { type: string; count: number }[];
+    toBring: { type: string; count: number }[];
+  }[];
   noneBecause: string | null;
 }
 interface Person {
@@ -24,6 +30,8 @@ describe('US-07 finding a free room', () => {
   let dung: Person;
   let chi: Person;
   let m1: string;
+  let w1: string;
+  const types: Record<string, string> = {};
 
   const signIn = async (role: Role, fullName: string): Promise<Person> => {
     const { id, email } = await owner.addUser({ roles: [role], fullName });
@@ -56,6 +64,10 @@ describe('US-07 finding a free room', () => {
     binh = await signIn('ORGANIZER', 'Bình');
     dung = await signIn('ORGANIZER', 'Dũng');
     chi = await signIn('PARTICIPANT', 'Chi');
+    const list = await owner.db.query<{ id: string; name: string }>(
+      'SELECT id, name FROM equipment_types',
+    );
+    for (const { id, name } of list.rows) types[name] = id;
   });
   afterAll(async () => {
     await owner.db.end();
@@ -64,12 +76,16 @@ describe('US-07 finding a free room', () => {
   beforeEach(async () => {
     await owner.db.query('TRUNCATE rooms, equipment, meetings CASCADE');
     rooms = await addSharedRooms(owner.db);
+    w1 = await addDevice(owner.db, { type: 'Webcam', code: 'W1' });
+    await addDevice(owner.db, { type: 'Webcam', code: 'W2' });
+    await addDevice(owner.db, { type: 'Máy chiếu', code: 'P1' });
     m1 = await addMeeting(owner.db, {
       organizerId: binh.id,
       roomId: rooms.hoaMai.id,
       start: '2026-12-29 09:00',
       end: '2026-12-29 10:00',
       expected: 6,
+      deviceIds: [w1],
     });
     await addMeeting(owner.db, {
       organizerId: dung.id,
@@ -100,7 +116,11 @@ describe('US-07 finding a free room', () => {
       .get(`/api/v1/rooms/${rooms.hoaLan.id}`)
       .set('Cookie', chi.cookie)
       .expect(200);
-    expect((answer.body as Found).rooms[0]).toEqual(page.body);
+    expect((answer.body as Found).rooms[0]).toEqual({
+      ...(page.body as object),
+      builtIn: [],
+      toBring: [],
+    });
     expect(answer.text).not.toContain(rooms.hoaLan.checkInCode);
   });
 
@@ -215,5 +235,112 @@ describe('US-07 finding a free room', () => {
         ],
       },
     });
+  });
+
+  /** For example `needs(['Webcam', 2])`. */
+  const needs = (...kinds: [type: string, count: number][]) => ({
+    equipment: kinds.map(([type, count]) => `${types[type]}:${count}`),
+  });
+  const need = (type: string, count: number) => needs([type, count]);
+  const setDevice = (code: string, status: string) =>
+    owner.db.query('UPDATE equipment SET status = $2 WHERE asset_code = $1', [code, status]);
+
+  it('TC-2-51 AC-US26-01 does not take what is built into another room', async () => {
+    expect(await find('10:00', '11:00', 5, need('Màn hình TV', 1))).toEqual(['Hoa Sen']);
+  });
+
+  it('TC-2-52 AC-US26-02 puts the room that has it built in before an equal one', async () => {
+    const found = ['Hoa Lan', 'Hoa Sen', 'Hoa Mai', 'Hoa Cúc'];
+    expect(await find('10:00', '11:00', 5, need('Máy chiếu', 1))).toEqual(found);
+    // Hoa Lan also comes first by name, so ask for what is built into Hoa Sen instead.
+    await addDevice(owner.db, { type: 'Màn hình TV', code: 'TV-1' });
+    expect(await find('10:00', '11:00', 5, need('Màn hình TV', 1))).toEqual([
+      'Hoa Sen',
+      'Hoa Lan',
+      'Hoa Mai',
+      'Hoa Cúc',
+    ]);
+  });
+
+  it('TC-2-53 AC-US26-01 adds a movable device to what is built in', async () => {
+    const found = ['Hoa Lan', 'Hoa Cúc'];
+    expect(await find('10:00', '11:00', 5, need('Máy chiếu', 2))).toEqual(found);
+    expect(await find('10:00', '11:00', 5, need('Máy chiếu', 3))).toBe('NO_EQUIPMENT');
+  });
+
+  it('TC-2-54 AC-US26-04 does not count a device that is taken at that time', async () => {
+    const free = ['Hoa Lan', 'Hoa Sen', 'Hoa Cúc'];
+    expect(await find('09:00', '10:00', 5, need('Webcam', 1))).toEqual(free);
+    expect(await find('09:00', '10:00', 5, need('Webcam', 2))).toBe('NO_EQUIPMENT');
+    // W1 comes back at 10:00 sharp.
+    expect(await find('10:00', '11:00', 5, need('Webcam', 2))).toHaveLength(4);
+  });
+
+  it('TC-2-54 AC-US26-04 a cancelled meeting gives its devices back', async () => {
+    await owner.db.query("UPDATE equipment_bookings SET status = 'RELEASED'");
+    expect(await find('09:00', '10:00', 5, need('Webcam', 2))).toHaveLength(3);
+  });
+
+  it('TC-2-45 TC-2-46 AC-US07-04 names the first condition that left no room', async () => {
+    expect(await find('09:00', '10:00', 5, need('Webcam', 2))).toBe('NO_EQUIPMENT');
+    expect(await find('09:00', '10:00', 11, need('Webcam', 5))).toBe('TOO_SMALL');
+    expect(await find('22:00', '23:00', 9, need('Webcam', 5))).toBe('BUSY');
+  });
+
+  it('TC-2-48 AC-US07-05 a meeting being moved keeps its own devices', async () => {
+    const own = { excludeMeetingId: m1, ...need('Webcam', 2) };
+    const all = ['Hoa Lan', 'Hoa Sen', 'Hoa Mai', 'Hoa Cúc'];
+    expect(await find('09:00', '10:00', 5, own, binh)).toEqual(all);
+  });
+
+  it('TC-2-28 AC-US14-02 a movable device under maintenance is not offered', async () => {
+    await setDevice('W1', 'MAINTENANCE');
+    expect(await find('10:00', '11:00', 5, need('Webcam', 2))).toBe('NO_EQUIPMENT');
+    expect(await find('10:00', '11:00', 5, need('Webcam', 1))).toHaveLength(4);
+  });
+
+  it('TC-2-32 AC-US14-05 a built-in device under maintenance does not count', async () => {
+    await setDevice('MC-CUC', 'MAINTENANCE');
+    expect(await find('10:00', '11:00', 5, need('Máy chiếu', 2))).toEqual(['Hoa Lan']);
+  });
+
+  it('TC-2-56 AC-US26-03 says what is there and what must be brought', async () => {
+    const query = { startAt: at('10:00'), endAt: at('11:00'), attendees: 5 };
+    const answer = await ask({ ...query, ...needs(['Máy chiếu', 2], ['Webcam', 1]) }).expect(200);
+    const { rooms: found } = answer.body as Found;
+    expect(found.map(({ name, builtIn, toBring }) => ({ name, builtIn, toBring }))).toEqual(
+      ['Hoa Lan', 'Hoa Cúc'].map((name) => ({
+        name,
+        builtIn: [{ type: 'Máy chiếu', count: 1 }],
+        toBring: [
+          { type: 'Máy chiếu', count: 1 },
+          { type: 'Webcam', count: 1 },
+        ],
+      })),
+    );
+  });
+
+  it('TC-2-84 AC-US26-01 refuses equipment that makes no sense', async () => {
+    const query = { startAt: at('10:00'), endAt: at('11:00'), attendees: 5 };
+    const webcam = types.Webcam!;
+    const refused = [
+      webcam,
+      'webcam:1',
+      `${webcam}:0`,
+      `${webcam}:1.5`,
+      `${webcam}:-1`,
+      `${webcam}:101`,
+      `${webcam}:1:1`,
+      [`${webcam}:1`, `${webcam}:1`],
+      [`${webcam}:1`, `${webcam.toUpperCase()}:1`],
+      `${randomUUID()}:1`,
+    ];
+    for (const equipment of refused) {
+      const answer = await ask({ ...query, equipment });
+      expect(answer.status, String(equipment)).toBe(400);
+      expect(answer.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+    }
+    // Written once or several times, the parameter means the same.
+    await ask({ ...query, equipment: `${webcam}:1` }).expect(200);
   });
 });
