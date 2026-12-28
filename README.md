@@ -81,6 +81,7 @@ npm run db:types:check
 ```
 
 Đổi migration thì chạy `npm run db:types` để sinh lại kiểu dữ liệu.
+Thêm hoặc đổi API thì chạy `npm run openapi` để sinh lại `openapi.json`, rồi cập nhật bản chép ở repo `meetdibs-web`.
 
 ## Đóng góp
 

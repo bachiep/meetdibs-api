@@ -1,16 +1,18 @@
 import { sql, type RawBuilder } from 'kysely';
 import { createHash, randomBytes } from 'node:crypto';
+import { z } from 'zod';
 import type { Queryable } from '../platform/database/database.js';
-import type { Role } from '../platform/http/access.js';
+import { ROLES, type Role } from '../platform/http/access.js';
 
 export const SESSION_LIFETIME_MS = 7 * 24 * 60 * 60_000;
 
-export interface CurrentUser {
-  id: string;
-  email: string;
-  fullName: string;
-  roles: Role[];
-}
+export const CurrentUser = z.strictObject({
+  id: z.uuid(),
+  email: z.string(),
+  fullName: z.string(),
+  roles: z.array(z.enum(ROLES)),
+});
+export type CurrentUser = z.infer<typeof CurrentUser>;
 
 /** The role codes of a person, as a column. */
 export const rolesOf = (userId: RawBuilder<unknown>) => sql<Role[]>`ARRAY(

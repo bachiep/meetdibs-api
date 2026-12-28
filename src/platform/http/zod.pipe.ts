@@ -21,7 +21,7 @@ function nullCharacters(value: unknown, path: string[] = []): FieldError[] {
 
 /** Validates one input. Object schemas must be strict so that unknown fields are rejected. */
 export class ZodPipe<Schema extends z.ZodType> implements PipeTransform<unknown, z.output<Schema>> {
-  constructor(private readonly schema: Schema) {}
+  constructor(readonly schema: Schema) {}
 
   transform(value: unknown): z.output<Schema> {
     const parsed = this.schema.safeParse(value);

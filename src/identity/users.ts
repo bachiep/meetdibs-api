@@ -1,11 +1,14 @@
 import { sql } from 'kysely';
+import { z } from 'zod';
 import type { Queryable } from '../platform/database/database.js';
-import { rolesOf } from './sessions.js';
+import { CurrentUser, rolesOf } from './sessions.js';
+
+export const UserList = z.strictObject({ items: z.array(CurrentUser), total: z.int() });
 
 export async function listUsers(
   db: Queryable,
   { page, pageSize }: { page: number; pageSize: number },
-) {
+): Promise<z.infer<typeof UserList>> {
   const [items, count] = await Promise.all([
     db
       .selectFrom('users as u')
