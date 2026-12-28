@@ -14,7 +14,13 @@
     "format": "prettier --write .",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
-    "build": "npm run build --workspaces --if-present"
+    "build": "npm run build --workspaces --if-present",
+    "db:up": "docker compose up -d --wait db",
+    "db:migrate": "npm run db:migrate -w @meetdibs/api",
+    "db:test:up": "docker compose -f compose.test.yaml up -d --wait",
+    "db:test:down": "docker compose -f compose.test.yaml down",
+    "db:types": "npm run db:types -w @meetdibs/api",
+    "db:types:check": "npm run db:types:check -w @meetdibs/api"
   },
   "devDependencies": {
     "@types/node": "24.19.5",

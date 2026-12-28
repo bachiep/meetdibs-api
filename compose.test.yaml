@@ -1,0 +1,21 @@
+# Throwaway database for tests: data lives in memory and never touches the dev volume.
+name: meetdibs-test
+
+services:
+  db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_PASSWORD: test
+      OWNER_PASSWORD: test
+      APP_PASSWORD: test
+    ports:
+      - '127.0.0.1:5434:5432'
+    tmpfs:
+      - /var/lib/postgresql
+    volumes:
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'meetdibs']
+      interval: 1s
+      timeout: 3s
+      retries: 60
