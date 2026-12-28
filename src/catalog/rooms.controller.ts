@@ -1,4 +1,4 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { SignedInUser } from '../identity/access.guard.js';
 import type { CurrentUser } from '../identity/sessions.js';
@@ -7,7 +7,16 @@ import { Access } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
 import { PageQuery } from '../platform/http/page.js';
 import { ZodPipe } from '../platform/http/zod.pipe.js';
-import { getRoom, listRooms, Room, RoomList } from './rooms.js';
+import {
+  addRoom,
+  changeRoom,
+  getRoom,
+  listRooms,
+  NewRoom,
+  Room,
+  RoomChanges,
+  RoomList,
+} from './rooms.js';
 
 const viewer = (user: CurrentUser) => ({ seesRetired: user.roles.includes('ADMIN') });
 
@@ -26,5 +35,22 @@ export class RoomsController {
   @Returns(Room)
   get(@Param('id', new ZodPipe(z.uuid())) id: string, @SignedInUser() user: CurrentUser) {
     return getRoom(this.db, viewer(user), id);
+  }
+
+  @Post()
+  @Access(['ADMIN'])
+  @Returns(Room)
+  add(@Body(new ZodPipe(NewRoom)) input: NewRoom) {
+    return addRoom(this.db, input);
+  }
+
+  @Patch(':id')
+  @Access(['ADMIN'])
+  @Returns(Room)
+  change(
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @Body(new ZodPipe(RoomChanges)) input: RoomChanges,
+  ) {
+    return changeRoom(this.db, id, input);
   }
 }

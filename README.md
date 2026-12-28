@@ -6,7 +6,7 @@ MeetDibs là nền tảng đặt phòng họp nội bộ, giải quyết hai v�
 
 Repo này là **backend**: API, database và migration. Giao diện ở repo [meetdibs-web](https://github.com/bachiep/meetdibs-web).
 
-**Trạng thái:** đang dựng nền móng. Đã có database, đăng nhập và phân quyền ở API; chưa có giao diện và chức năng đặt phòng.
+**Trạng thái:** đã có đăng nhập, phân quyền, xem phòng, thêm và sửa phòng. Chưa có quản lý thiết bị, tìm phòng trống và đặt phòng.
 
 ## Tính năng dự kiến cho MVP
 

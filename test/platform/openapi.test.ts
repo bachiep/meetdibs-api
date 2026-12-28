@@ -56,9 +56,11 @@ describe('API description', () => {
       'get /api/v1/rooms',
       'get /api/v1/rooms/{id}',
       'get /api/v1/users',
+      'patch /api/v1/rooms/{id}',
       'post /api/v1/auth/login',
       'post /api/v1/auth/logout',
       'post /api/v1/auth/logout-all',
+      'post /api/v1/rooms',
       'put /api/v1/users/{id}/roles',
     ]);
   });
