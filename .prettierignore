@@ -1,0 +1,7 @@
+node_modules
+dist
+coverage
+docs-local
+package-lock.json
+references
+*.md
