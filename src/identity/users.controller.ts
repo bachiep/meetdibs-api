@@ -3,16 +3,13 @@ import { z } from 'zod';
 import { Database } from '../platform/database/database.js';
 import { Access, ROLES, type Role } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
+import { PageQuery } from '../platform/http/page.js';
 import { ZodPipe } from '../platform/http/zod.pipe.js';
 import { SignedInUser } from './access.guard.js';
 import { replaceRoles } from './roles.js';
 import type { CurrentUser } from './sessions.js';
 import { listUsers, UserList } from './users.js';
 
-const ListQuery = z.strictObject({
-  page: z.coerce.number().int().min(1).max(10_000).default(1),
-  pageSize: z.coerce.number().int().min(1).max(100).default(20),
-});
 const RolesInput = z.strictObject({
   roles: z
     .array(z.enum(ROLES))
@@ -29,7 +26,7 @@ export class UsersController {
 
   @Get()
   @Returns(UserList)
-  list(@Query(new ZodPipe(ListQuery)) query: z.infer<typeof ListQuery>) {
+  list(@Query(new ZodPipe(PageQuery)) query: PageQuery) {
     return listUsers(this.db, query);
   }
 

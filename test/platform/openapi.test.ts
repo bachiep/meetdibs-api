@@ -53,6 +53,8 @@ describe('API description', () => {
     );
     expect(found.sort()).toEqual([
       'get /api/v1/auth/me',
+      'get /api/v1/rooms',
+      'get /api/v1/rooms/{id}',
       'get /api/v1/users',
       'post /api/v1/auth/login',
       'post /api/v1/auth/logout',
