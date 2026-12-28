@@ -31,8 +31,8 @@ export async function createApp(
       imports: [
         PlatformModule.register(config, clock),
         IdentityModule,
+        BookingModule, // before the catalog: `rooms/availability` would be read as `rooms/:id`
         CatalogModule,
-        BookingModule,
       ],
       controllers,
     },
