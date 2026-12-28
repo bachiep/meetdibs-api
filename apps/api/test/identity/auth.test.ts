@@ -209,6 +209,7 @@ describe('KT-01 signing in and out', () => {
 
   it.each([
     ['a huge password', { email: 'a@example.test', password: 'x'.repeat(300) }],
+    ['a null character', { email: 'a\0@example.test', password: 'x' }],
     ['a missing password', { email: 'a@example.test' }],
     ['a value of the wrong type', { email: { $ne: '' }, password: 'x' }],
     ['an unknown field', { email: 'a@example.test', password: 'x', roles: ['ADMIN'] }],
