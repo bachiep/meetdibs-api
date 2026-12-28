@@ -49,6 +49,14 @@ describe('TK-09 sample data', () => {
     expect(await totals()).toEqual(first);
   });
 
+  it('TC-2-24 finds the kinds of equipment and the cancel reasons already there', async () => {
+    const lists = async () => [await count('equipment_types'), await count('cancel_reasons')];
+    expect(await lists()).toEqual([5, 5]);
+    await seed(db, MONDAY_MORNING, 'development');
+    await seed(db, MONDAY_MORNING, 'development');
+    expect(await lists()).toEqual([5, 5]);
+  });
+
   it.each(['production', undefined, ''])('refuses to run when NODE_ENV is %s', async (nodeEnv) => {
     await expect(seed(db, MONDAY_MORNING, nodeEnv)).rejects.toThrow('NODE_ENV');
     expect((await totals()).users).toBe(0);

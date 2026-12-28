@@ -34,6 +34,10 @@ const EXPECTED = {
   'GET rooms/:id': 'SIGNED_IN',
   'POST rooms': ['ADMIN'],
   'PATCH rooms/:id': ['ADMIN'],
+  'GET equipment-types': 'SIGNED_IN',
+  'GET equipment': 'SIGNED_IN',
+  'POST equipment': ['ADMIN'],
+  'PATCH equipment/:id': ['ADMIN'],
 };
 
 describe('US-20 who may call what', () => {
