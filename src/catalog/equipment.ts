@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { Database, Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
 import type { PageQuery } from '../platform/http/page.js';
+import { ResourceStatus } from './rooms.js';
 
 const Named = z.strictObject({ id: z.uuid(), name: z.string() });
 
@@ -16,7 +17,7 @@ export const Device = z.strictObject({
   name: z.string(),
   /** The room it is built into; `null` for a device that moves around. */
   room: Named.nullable(),
-  status: z.enum(['ACTIVE', 'MAINTENANCE', 'INACTIVE']),
+  status: ResourceStatus,
 });
 export type Device = z.infer<typeof Device>;
 export const DeviceList = z.strictObject({ items: z.array(Device), total: z.int() });
@@ -109,10 +110,13 @@ export async function listDevices(
   return { items: rows.map(toDevice), total: count.total };
 }
 
-async function getDevice(db: Queryable, id: string): Promise<Device> {
+const noSuchDevice = () => new AppError('NOT_FOUND', 'Không tìm thấy thiết bị.');
+
+export async function getDevice(db: Queryable, id: string): Promise<Device> {
   const row = await selectDevices(db, { seesRetired: true })
     .where('e.id', '=', id)
-    .executeTakeFirstOrThrow();
+    .executeTakeFirst();
+  if (!row) throw noSuchDevice();
   return toDevice(row);
 }
 
@@ -146,12 +150,30 @@ export async function changeDevice(
     .returning('id')
     .executeTakeFirst()
     .catch(explainRefusal);
-  if (!changed) throw new AppError('NOT_FOUND', 'Không tìm thấy thiết bị.');
+  if (!changed) throw noSuchDevice();
   return getDevice(db, id);
 }
 
+/** Only for `booking`, which locks the device and looks at its schedule first. */
+export async function saveDeviceStatus(trx: Queryable, id: string, status: ResourceStatus) {
+  await trx
+    .updateTable('equipment')
+    .set({ status, updated_at: sql`now()` })
+    .where('id', '=', id)
+    .execute();
+}
+
+/** Only for `booking`, like `saveDeviceStatus`. */
+export async function saveDeviceRoom(trx: Queryable, id: string, roomId: string | null) {
+  await trx
+    .updateTable('equipment')
+    .set({ fixed_room_id: roomId, updated_at: sql`now()` })
+    .where('id', '=', id)
+    .execute();
+}
+
 /** The lock makes a room that is being retired finish first, so no device ends up in it. */
-async function requireRoomInUse(trx: Queryable, id: string) {
+export async function requireRoomInUse(trx: Queryable, id: string) {
   const room = await trx
     .selectFrom('rooms')
     .select('status')

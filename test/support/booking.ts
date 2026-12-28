@@ -27,6 +27,10 @@ class NoFreeDevice extends Error {
   readonly code = 'NO_FREE_DEVICE';
 }
 
+class RoomClosed extends Error {
+  readonly code = 'ROOM_CLOSED';
+}
+
 async function attemptBooking(db: Client, request: BookingRequest): Promise<string> {
   const { organizer, room, deviceTypes = [], requestKey, lockRoom = true } = request;
   const created = await db.query<{ id: string }>(
@@ -44,7 +48,13 @@ async function attemptBooking(db: Client, request: BookingRequest): Promise<stri
     return existing.rows[0]!.id;
   }
 
-  if (lockRoom) await db.query('SELECT id FROM rooms WHERE id = $1 FOR NO KEY UPDATE', [room]);
+  if (lockRoom) {
+    const locked = await db.query<{ status: string }>(
+      'SELECT status FROM rooms WHERE id = $1 FOR NO KEY UPDATE',
+      [room],
+    );
+    if (locked.rows[0]?.status !== 'ACTIVE') throw new RoomClosed();
+  }
 
   const devices: string[] = [];
   for (const type of deviceTypes) {

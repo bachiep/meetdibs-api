@@ -6,7 +6,9 @@ import type { Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
 import type { PageQuery } from '../platform/http/page.js';
 
-const RoomStatus = z.enum(['ACTIVE', 'MAINTENANCE', 'INACTIVE']);
+/** Shared by rooms and equipment. */
+export const ResourceStatus = z.enum(['ACTIVE', 'MAINTENANCE', 'INACTIVE']);
+export type ResourceStatus = z.infer<typeof ResourceStatus>;
 
 export const Room = z.strictObject({
   id: z.uuid(),
@@ -14,7 +16,7 @@ export const Room = z.strictObject({
   location: z.string().nullable(),
   capacity: z.int(),
   description: z.string().nullable(),
-  status: RoomStatus,
+  status: ResourceStatus,
   /** Built-in devices that work, counted by type. */
   equipment: z.array(z.strictObject({ type: z.string(), count: z.int() })),
 });
@@ -115,6 +117,15 @@ export async function changeRoom(db: Queryable, id: string, changes: RoomChanges
     .catch(refuseTakenName);
   if (!changed) throw noSuchRoom();
   return getRoom(db, { seesRetired: true }, id);
+}
+
+/** Only for `booking`, which locks the room and looks at its schedule first. */
+export async function saveRoomStatus(trx: Queryable, id: string, status: ResourceStatus) {
+  await trx
+    .updateTable('rooms')
+    .set({ status, updated_at: sql`now()` })
+    .where('id', '=', id)
+    .execute();
 }
 
 // Left to the database: checking first would let two people add the same name at the same time.

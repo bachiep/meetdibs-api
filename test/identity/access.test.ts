@@ -38,6 +38,11 @@ const EXPECTED = {
   'GET equipment': 'SIGNED_IN',
   'POST equipment': ['ADMIN'],
   'PATCH equipment/:id': ['ADMIN'],
+  'GET rooms/:id/upcoming-bookings': ['ADMIN'],
+  'PUT rooms/:id/status': ['ADMIN'],
+  'GET equipment/:id/upcoming-bookings': ['ADMIN'],
+  'PUT equipment/:id/status': ['ADMIN'],
+  'PUT equipment/:id/room': ['ADMIN'],
 };
 
 describe('US-20 who may call what', () => {
