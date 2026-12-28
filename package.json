@@ -13,6 +13,7 @@
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "bench": "vitest run --mode bench --silent=false",
     "db:up": "docker compose up -d --wait db",
     "db:migrate": "npm run build && node --env-file-if-exists=.env dist/cli/migrate.js",
     "db:test:up": "docker compose -f compose.test.yaml up -d --wait",
