@@ -1,7 +1,8 @@
 import { createInterface } from 'node:readline/promises';
 import { Writable } from 'node:stream';
 import { ZodError } from 'zod';
-import { administratorExists, createFirstAdmin } from '../identity/create-admin.js';
+import { createFirstAdmin } from '../identity/create-admin.js';
+import { administratorExists } from '../identity/roles.js';
 import { openDatabase } from '../platform/database/database.js';
 
 const url = process.env.DATABASE_URL;

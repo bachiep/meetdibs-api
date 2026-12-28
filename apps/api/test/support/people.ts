@@ -1,11 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
+import type { Role } from '../../src/platform/http/access.js';
 import { hashPassword } from '../../src/identity/password.js';
 
 export const PASSWORD = 'a long enough password';
 const hashed = hashPassword(PASSWORD);
 
-export type Role = 'ADMIN' | 'ORGANIZER' | 'PARTICIPANT';
+export type { Role };
 interface Person {
   status?: 'PENDING' | 'ACTIVE' | 'LOCKED' | 'INACTIVE';
   roles?: Role[];

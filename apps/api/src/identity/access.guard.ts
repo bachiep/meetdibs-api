@@ -44,7 +44,8 @@ export class AccessGuard implements CanActivate {
     const user = token && (await findSessionUser(this.db, token, this.clock.now()));
     if (!user) throw new AppError('UNAUTHENTICATED', 'Bạn chưa đăng nhập hoặc phiên đã hết hạn.');
     request.user = user;
-    if (rule !== 'SIGNED_IN') throw new AppError('FORBIDDEN', 'Bạn không có quyền làm việc này.');
+    const allowed = rule === 'SIGNED_IN' || (rule ?? []).some((role) => user.roles.includes(role));
+    if (!allowed) throw new AppError('FORBIDDEN', 'Bạn không có quyền làm việc này.');
     return true;
   }
 }
