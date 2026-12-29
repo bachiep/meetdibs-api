@@ -9,15 +9,20 @@ import { ZodPipe } from '../platform/http/zod.pipe.js';
 import {
   addDevice,
   changeDevice,
+  changeEquipmentType,
   Device,
   DeviceChanges,
   DeviceList,
   DeviceQuery,
+  EquipmentType,
+  EquipmentTypeChanges,
   EquipmentTypeList,
   listDevices,
   listEquipmentTypes,
   NewDevice,
 } from './equipment.js';
+
+const viewer = (user: CurrentUser) => ({ isAdmin: user.roles.includes('ADMIN') });
 
 @Controller()
 @Access('SIGNED_IN')
@@ -26,14 +31,24 @@ export class EquipmentController {
 
   @Get('equipment-types')
   @Returns(EquipmentTypeList)
-  types() {
-    return listEquipmentTypes(this.db);
+  types(@SignedInUser() user: CurrentUser) {
+    return listEquipmentTypes(this.db, viewer(user));
+  }
+
+  @Patch('equipment-types/:id')
+  @Access(['ADMIN'])
+  @Returns(EquipmentType)
+  changeType(
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @Body(new ZodPipe(EquipmentTypeChanges)) input: EquipmentTypeChanges,
+  ) {
+    return changeEquipmentType(this.db, id, input);
   }
 
   @Get('equipment')
   @Returns(DeviceList)
   list(@Query(new ZodPipe(DeviceQuery)) query: DeviceQuery, @SignedInUser() user: CurrentUser) {
-    return listDevices(this.db, { seesRetired: user.roles.includes('ADMIN') }, query);
+    return listDevices(this.db, viewer(user), query);
   }
 
   @Post('equipment')

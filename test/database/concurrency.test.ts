@@ -61,7 +61,8 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
       [Array.from({ length: SESSIONS }, (_, index) => room(index))],
     );
     await owner.query(`
-      INSERT INTO equipment_types (id, name) VALUES ('${PROJECTOR}', 'Projector'), ('${MICROPHONE}', 'Microphone');
+      INSERT INTO equipment_types (id, name, code) VALUES
+        ('${PROJECTOR}', 'Projector', 'PJ'), ('${MICROPHONE}', 'Microphone', 'MI');
       INSERT INTO equipment (id, equipment_type_id, asset_code, name) VALUES
         ('${id(4, 0)}', '${PROJECTOR}', 'PJ-1', 'Projector 1'),
         ('${id(4, 1)}', '${MICROPHONE}', 'MC-1', 'Microphone 1'),

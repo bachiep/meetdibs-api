@@ -57,6 +57,7 @@ describe('API description', () => {
       'get /api/v1/equipment-types',
       'get /api/v1/equipment/availability',
       'get /api/v1/equipment/{id}/upcoming-bookings',
+      'get /api/v1/house-rules',
       'get /api/v1/meetings',
       'get /api/v1/meetings/{id}',
       'get /api/v1/rooms',
@@ -65,6 +66,7 @@ describe('API description', () => {
       'get /api/v1/rooms/{id}',
       'get /api/v1/rooms/{id}/upcoming-bookings',
       'get /api/v1/users',
+      'patch /api/v1/equipment-types/{id}',
       'patch /api/v1/equipment/{id}',
       'patch /api/v1/rooms/{id}',
       'post /api/v1/auth/login',
@@ -75,6 +77,7 @@ describe('API description', () => {
       'post /api/v1/rooms',
       'put /api/v1/equipment/{id}/room',
       'put /api/v1/equipment/{id}/status',
+      'put /api/v1/house-rules',
       'put /api/v1/rooms/{id}/status',
       'put /api/v1/users/{id}/roles',
     ]);

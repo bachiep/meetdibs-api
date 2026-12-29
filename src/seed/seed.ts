@@ -3,7 +3,15 @@ import { randomUUID } from 'node:crypto';
 import { hashPassword } from '../identity/password.js';
 import { grantRoles } from '../identity/roles.js';
 import type { Database } from '../platform/database/database.js';
-import { DEPARTMENTS, FIXED_EQUIPMENT, MOBILE_EQUIPMENT, PEOPLE, ROOMS, TITLES } from './sample.js';
+import {
+  DEPARTMENTS,
+  FIXED_EQUIPMENT,
+  GUIDES,
+  MOBILE_EQUIPMENT,
+  PEOPLE,
+  ROOMS,
+  TITLES,
+} from './sample.js';
 
 /** Shared by every sample account. Harmless because sample data is refused in production. */
 export const SEED_PASSWORD = 'meetdibs sample data';
@@ -81,27 +89,40 @@ export async function seed(
     const rooms = ROOMS.map((room) => ({ id: randomUUID(), ...room }));
     await trx.insertInto('rooms').values(rooms).execute();
 
-    const types = await trx.selectFrom('equipment_types').select(['id', 'name']).execute();
-    const typeId = (name: string) => types.find((type) => type.name === name)!.id;
-    const asset = (i: number) => `TB-${String(i + 1).padStart(3, '0')}`;
-    const fixed = FIXED_EQUIPMENT.map(({ type, room }, i) => ({
-      id: randomUUID(),
-      equipment_type_id: typeId(type),
+    const types = await trx.selectFrom('equipment_types').select(['id', 'name', 'code']).execute();
+    const counts = new Map<string, number>();
+    const device = (typeName: string) => {
+      const { id, code } = types.find(({ name }) => name === typeName)!;
+      const number = (counts.get(code) ?? 0) + 1;
+      counts.set(code, number);
+      const digits = String(number).padStart(3, '0');
+      return {
+        id: randomUUID(),
+        equipment_type_id: id,
+        asset_code: `${code}-${digits}`,
+        brand: 'Hãng mẫu',
+        model: `${code}-A`,
+        serial_number: `MAU-${code}-${digits}`,
+      };
+    };
+    const fixed = FIXED_EQUIPMENT.map(({ type, room }) => ({
+      ...device(type),
       fixed_room_id: rooms.find(({ name }) => name === room)!.id,
-      asset_code: asset(i),
       name: `${type} phòng ${room}`,
     }));
     const mobile = MOBILE_EQUIPMENT.map((type, i) => ({
-      id: randomUUID(),
-      equipment_type_id: typeId(type),
+      ...device(type),
       fixed_room_id: null,
-      asset_code: asset(fixed.length + i),
       name: `${type} di động ${i + 1}`,
     }));
     await trx
       .insertInto('equipment')
       .values([...fixed, ...mobile])
       .execute();
+
+    for (const [name, guide] of Object.entries(GUIDES)) {
+      await trx.updateTable('equipment_types').set({ guide }).where('name', '=', name).execute();
+    }
 
     const reasons = await trx.selectFrom('cancel_reasons').select('id').orderBy('code').execute();
 

@@ -12,7 +12,15 @@ interface Device {
   name: string;
   room: { id: string; name: string } | null;
   status: string;
+  details: { brand: string | null; model: string | null; serialNumber: string | null } | null;
 }
+interface Kind {
+  id: string;
+  name: string;
+  guide: string | null;
+  nextAssetCode: string | null;
+}
+const NO_DETAILS = { brand: null, model: null, serialNumber: null };
 
 const wrong = (path: string, reason: string) => ({
   code: 'VALIDATION_FAILED',
@@ -50,6 +58,17 @@ describe('US-14 equipment', () => {
       .set('Origin', WEB)
       .set('Cookie', cookie)
       .send(body);
+  const kinds = async (cookie = admin) => {
+    const response = await get('equipment-types', cookie).expect(200);
+    const { items } = response.body as { items: Kind[] };
+    return Object.fromEntries(items.map((kind) => [kind.name, kind]));
+  };
+  const writeGuide = (id: string, guide: unknown, cookie = admin) =>
+    request(running.server)
+      .patch(`/api/v1/equipment-types/${id}`)
+      .set('Origin', WEB)
+      .set('Cookie', cookie)
+      .send({ guide });
   const listed = async (cookie = admin) => {
     const response = await get('equipment?pageSize=100', cookie).expect(200);
     return response.body as { items: Device[]; total: number };
@@ -99,6 +118,7 @@ describe('US-14 equipment', () => {
       name: 'Webcam 9',
       room: null,
       status: 'ACTIVE',
+      details: NO_DETAILS,
     });
 
     const projector = { typeId: types['Máy chiếu'], assetCode: 'MC-DAO', name: 'Máy chiếu' };
@@ -168,6 +188,7 @@ describe('US-14 equipment', () => {
       name: 'Webcam phòng Mai',
       room: { id: rooms.hoaMai.id, name: 'Hoa Mai' },
       status: 'ACTIVE',
+      details: NO_DETAILS,
     });
     const taken = await change(id, { assetCode: 'MC-LAN' }).expect(400);
     expect(taken.body).toMatchObject(wrong('assetCode', 'taken'));
@@ -274,6 +295,102 @@ describe('US-14 equipment', () => {
     expect(codes(some)).not.toContain('WC-CU');
     expect(codes(some)).not.toContain('WC-PC');
     expect(some.total).toBe(4);
+  });
+
+  describe('asset codes', () => {
+    const suggestions = async (cookie = admin) => {
+      const all = await kinds(cookie);
+      return ['Máy chiếu', 'Màn hình TV', 'Webcam'].map((name) => all[name]!.nextAssetCode);
+    };
+
+    it('AC-US14-07 TC-2-110 suggests the number after the highest one, to administrators', async () => {
+      await addDevice(owner.db, { type: 'Máy chiếu', code: 'mc-008', status: 'INACTIVE' });
+      await addDevice(owner.db, { type: 'Máy chiếu', code: 'MC-12A' });
+      await addDevice(owner.db, { type: 'Màn hình TV', code: 'TV-999' });
+      expect(await suggestions()).toEqual(['MC-009', 'TV-1000', 'WC-001']);
+      expect(await suggestions(organizer)).toEqual([null, null, null]);
+    });
+
+    it('AC-US14-07 TC-2-111 gives one code to one of two administrators', async () => {
+      await addDevice(owner.db, { type: 'Máy chiếu', code: 'MC-008' });
+      const body = { typeId: types['Máy chiếu'], assetCode: 'MC-009', name: 'Máy chiếu' };
+      const answers = await Promise.all([add(body), add(body)]);
+      expect(answers.map(({ status }) => status).sort()).toEqual([201, 400]);
+      const refused = answers.find(({ status }) => status === 400)!;
+      expect(refused.body).toMatchObject(wrong('assetCode', 'taken'));
+      expect((await suggestions())[0]).toBe('MC-010');
+    });
+  });
+
+  describe('what the maker printed on it', () => {
+    const star = { brand: 'Sao', model: 'S1', serialNumber: 'AB12' };
+
+    it('AC-US14-08 TC-2-112 refuses a serial number twice from one maker', async () => {
+      const first = await add(webcam({ assetCode: 'W1', ...star })).expect(201);
+      expect((first.body as Device).details).toEqual(star);
+      const again = webcam({ assetCode: 'W2', brand: 'sao', serialNumber: ' ab12 ' });
+      expect((await add(again).expect(400)).body).toMatchObject(wrong('serialNumber', 'taken'));
+      await add(webcam({ assetCode: 'W3', brand: 'Trăng', serialNumber: 'AB12' })).expect(201);
+
+      await add(webcam({ assetCode: 'W4', serialNumber: 'X1' })).expect(201);
+      const noBrand = await add(webcam({ assetCode: 'W5', serialNumber: 'X1' })).expect(400);
+      expect(noBrand.body).toMatchObject(wrong('serialNumber', 'taken'));
+      for (const assetCode of ['W6', 'W7']) await add(webcam({ assetCode })).expect(201);
+
+      const { id } = first.body as Device;
+      const cleared = await change(id, { serialNumber: null }).expect(200);
+      expect((cleared.body as Device).details).toEqual({ ...star, serialNumber: null });
+      await add(again).expect(201);
+      expect((await change(id, { serialNumber: 'AB12' }).expect(400)).body).toMatchObject(
+        wrong('serialNumber', 'taken'),
+      );
+    });
+
+    it('AC-US14-08 names the field that is too long or blank', async () => {
+      for (const field of ['brand', 'model', 'serialNumber']) {
+        for (const value of ['  ', 'a'.repeat(101)]) {
+          const answer = await add(webcam({ [field]: value })).expect(400);
+          const { details } = answer.body as { details: { fields: { path: string }[] } };
+          expect(details.fields.map(({ path }) => path)).toEqual([field]);
+        }
+      }
+    });
+
+    it('AC-US14-08 AC-US14-06 TC-2-113 shows and finds it for administrators only', async () => {
+      await add(webcam({ assetCode: 'W1', ...star })).expect(201);
+      const search = async (cookie: string) =>
+        (await get('equipment', cookie).query({ q: 'ab12' }).expect(200)).body as {
+          items: Device[];
+          total: number;
+          byType: { count: number }[];
+        };
+      expect(await search(admin)).toMatchObject({ items: [{ details: star }], total: 1 });
+      const hidden = await search(organizer);
+      expect(hidden).toMatchObject({ items: [], total: 0 });
+      expect(hidden.byType.every(({ count }) => count === 0)).toBe(true);
+      const all = await listed(organizer);
+      expect(all.items.find(({ assetCode }) => assetCode === 'W1')?.details).toBeNull();
+      expect(JSON.stringify(all)).not.toMatch(/Sao|S1|AB12/);
+    });
+  });
+
+  it('AC-US14-09 AC-US10-04 TC-2-114 lets administrators write how to use a kind', async () => {
+    const id = types.Webcam!;
+    const guide = 'Cắm dây USB.\nChọn webcam trong <b>ứng dụng họp</b>.';
+    const answer = await writeGuide(id, ` ${guide} `).expect(200);
+    expect(answer.body).toMatchObject({ id, name: 'Webcam', guide });
+    expect((await kinds(organizer)).Webcam).toMatchObject({ guide });
+    expect((await kinds())['Máy chiếu']).toMatchObject({ guide: null });
+
+    await writeGuide(id, 'a'.repeat(2000)).expect(200);
+    for (const wrongGuide of ['a'.repeat(2001), '   ', undefined]) {
+      await writeGuide(id, wrongGuide).expect(400);
+    }
+    await writeGuide(randomUUID(), guide).expect(404);
+    expect((await writeGuide(id, guide, organizer)).body).toMatchObject({ code: 'FORBIDDEN' });
+    expect((await kinds()).Webcam!.guide).toHaveLength(2000);
+    await writeGuide(id, null).expect(200);
+    expect((await kinds(organizer)).Webcam!.guide).toBeNull();
   });
 
   it('TC-2-31 lets only administrators add and change', async () => {
