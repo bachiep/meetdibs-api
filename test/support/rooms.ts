@@ -27,11 +27,19 @@ interface Device {
   status?: Status;
 }
 
+const TYPE_CODES: Record<string, string> = {
+  'Máy chiếu': 'MC',
+  'Màn hình TV': 'TV',
+  Webcam: 'WC',
+  Micro: 'MI',
+};
+
 /** Adds one device, and its type when this is the first of the kind. */
 export async function addDevice(db: Client, { type, code, roomId, status = 'ACTIVE' }: Device) {
-  await db.query('INSERT INTO equipment_types (name) VALUES ($1) ON CONFLICT (name) DO NOTHING', [
-    type,
-  ]);
+  await db.query(
+    'INSERT INTO equipment_types (name, code) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING',
+    [type, TYPE_CODES[type]],
+  );
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO equipment (equipment_type_id, asset_code, name, fixed_room_id, status)
      SELECT id, $2, $2, $3, $4 FROM equipment_types WHERE name = $1 RETURNING id`,

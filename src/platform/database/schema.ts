@@ -50,11 +50,14 @@ export interface Departments {
 
 export interface Equipment {
   asset_code: string;
+  brand: string | null;
   created_at: Generated<Timestamp>;
   equipment_type_id: string;
   fixed_room_id: string | null;
   id: Generated<string>;
+  model: string | null;
   name: string;
+  serial_number: string | null;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;
 }
@@ -71,8 +74,17 @@ export interface EquipmentBookings {
 }
 
 export interface EquipmentTypes {
+  code: string;
+  guide: string | null;
   id: Generated<string>;
   name: string;
+}
+
+export interface HouseRules {
+  content: string;
+  id: Generated<number>;
+  updated_at: Generated<Timestamp>;
+  updated_by: string | null;
 }
 
 export interface MeetingParticipants {
@@ -194,6 +206,7 @@ export interface DB {
   equipment: Equipment;
   equipment_bookings: EquipmentBookings;
   equipment_types: EquipmentTypes;
+  house_rules: HouseRules;
   meeting_participants: MeetingParticipants;
   meetings: Meetings;
   notifications: Notifications;

@@ -29,7 +29,7 @@ describe('database constraints', () => {
         ('${USER}', 'an@example.test', 'Test User', 'ACTIVE'),
         ('${OTHER_USER}', 'binh@example.test', 'Second User', 'ACTIVE');
       INSERT INTO rooms (id, name, capacity) VALUES ('${ROOM_A}', 'Room A', 8), ('${ROOM_B}', 'Room B', 8);
-      INSERT INTO equipment_types (id, name) VALUES ('00000000-0000-7000-8000-0000000000e0', 'Projector');
+      INSERT INTO equipment_types (id, name, code) VALUES ('00000000-0000-7000-8000-0000000000e0', 'Projector', 'PJ');
       INSERT INTO equipment (id, equipment_type_id, asset_code, name)
         VALUES ('${DEVICE}', '00000000-0000-7000-8000-0000000000e0', 'PJ-01', 'Projector 1');
       INSERT INTO cancel_reasons (id, code, name) VALUES ('${REASON}', 'TEST_REASON', 'Test reason');

@@ -214,6 +214,14 @@ export const MOBILE_EQUIPMENT = [
   'Bảng trắng',
 ];
 
+/** Loa hội nghị and Bảng trắng stay without one, to see how that looks. */
+export const GUIDES = {
+  'Máy chiếu':
+    'Cắm dây HDMI vào máy tính rồi bật máy chiếu.\nChọn nguồn HDMI trên điều khiển.\nDùng xong thì tắt, chờ quạt dừng hẳn mới rút điện.',
+  'Màn hình TV': 'Bật bằng điều khiển ở cạnh màn hình.\nCắm dây HDMI rồi chọn đúng cổng.',
+  Webcam: 'Cắm dây USB vào máy tính.\nChọn webcam trong phần cài đặt của ứng dụng họp.',
+};
+
 export const TITLES = [
   'Họp đầu tuần',
   'Rà soát tiến độ',

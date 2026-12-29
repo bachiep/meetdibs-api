@@ -57,6 +57,18 @@ describe('TK-09 sample data', () => {
     expect(await lists()).toEqual([5, 5]);
   });
 
+  it('AC-US14-07 numbers every kind of equipment on its own', async () => {
+    await seed(db, MONDAY_MORNING, 'development');
+    const { rows } = await reader.query<{ code: string; assets: string[] }>(
+      `SELECT t.code, array_agg(e.asset_code ORDER BY e.asset_code) AS assets
+       FROM equipment_types t JOIN equipment e ON e.equipment_type_id = t.id GROUP BY t.code`,
+    );
+    expect(rows).toHaveLength(5);
+    for (const { code, assets } of rows) {
+      expect(assets).toEqual(assets.map((_, i) => `${code}-${String(i + 1).padStart(3, '0')}`));
+    }
+  });
+
   it.each(['production', undefined, ''])('refuses to run when NODE_ENV is %s', async (nodeEnv) => {
     await expect(seed(db, MONDAY_MORNING, nodeEnv)).rejects.toThrow('NODE_ENV');
     expect((await totals()).users).toBe(0);
