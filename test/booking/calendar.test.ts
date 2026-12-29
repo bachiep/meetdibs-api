@@ -202,9 +202,12 @@ describe('KT-12 looking at meetings', () => {
         start: '2026-12-30 23:00',
         end: '2026-12-31 00:00',
         expected: 2,
+        guests: [{ id: binh.id, response: 'PENDING' }],
       });
-      expect(await titles('2026-12-30', '2026-12-30', chi)).toEqual(['Tới nửa đêm']);
-      expect(await titles('2026-12-31', '2026-12-31', chi)).toEqual([]);
+      for (const person of [chi, binh]) {
+        expect(await titles('2026-12-30', '2026-12-30', person)).toContain('Tới nửa đêm');
+        expect(await titles('2026-12-31', '2026-12-31', person)).not.toContain('Tới nửa đêm');
+      }
     });
 
     it('TC-3-46 AC-KT12-01 takes real dates, in order, 31 days at most', async () => {
@@ -258,6 +261,24 @@ describe('KT-12 looking at meetings', () => {
       }
       expect((await schedule('2026-12-31', binh)).get('Hoa Cúc')?.busy).toEqual([]);
       expect(await refusedFields('rooms/schedule?date=2026-02-31')).toEqual(['date']);
+    });
+
+    it('AC-KT12-03 keeps a room busy after check-in, not after a cancellation', async () => {
+      const hour = { organizerId: dung.id, roomId: rooms.hoaSen.id, expected: 2 };
+      await addMeeting(owner.db, {
+        ...hour,
+        start: '2026-12-29 07:00',
+        end: '2026-12-29 08:00',
+        status: 'CHECKED_IN',
+      });
+      await addMeeting(owner.db, {
+        ...hour,
+        start: '2026-12-29 08:00',
+        end: '2026-12-29 09:00',
+        status: 'CANCELLED',
+      });
+      const { busy } = (await schedule('2026-12-29', chi)).get('Hoa Sen')!;
+      expect(busy.map(({ startAt }) => startAt)).toEqual([vietnam('2026-12-29 07:00')]);
     });
 
     it('lists the meetings of a room in the order they happen', async () => {
