@@ -197,7 +197,68 @@ describe('US-14 equipment', () => {
     const projectors = items.filter(({ type }) => type.name === 'Máy chiếu');
     expect(projectors.map(({ assetCode }) => assetCode)).toEqual(['MC-CUC', 'MC-LAN']);
     const second = await get('equipment?page=2&pageSize=3').expect(200);
-    expect(second.body).toEqual({ items: items.slice(3), total: 4 });
+    expect(second.body).toMatchObject({ items: items.slice(3), total: 4 });
+  });
+
+  describe('search', () => {
+    interface Found {
+      items: Device[];
+      total: number;
+      byType: { typeId: string; count: number }[];
+    }
+    const search = async (query: Record<string, string | number>, cookie = admin) => {
+      const response = await get('equipment', cookie).query(query).expect(200);
+      const { items, total, byType } = response.body as Found;
+      return { codes: items.map(({ assetCode }) => assetCode), total, byType };
+    };
+    const counts = (webcams: number, projectors: number, screens: number) =>
+      expect.arrayContaining([
+        { typeId: types.Webcam, count: webcams },
+        { typeId: types['Máy chiếu'], count: projectors },
+        { typeId: types['Màn hình TV'], count: screens },
+        { typeId: types['Bảng trắng'], count: 0 },
+        { typeId: types['Loa hội nghị'], count: 0 },
+      ]) as unknown;
+
+    beforeEach(async () => {
+      await add(webcam({ assetCode: 'W1', name: 'Webcam Ống Kính Rộng' })).expect(201);
+      await add(webcam({ assetCode: 'W2', name: 'Webcam nhỏ' })).expect(201);
+    });
+
+    it('TC-2-94 finds a part of the code or the name, letter for letter', async () => {
+      for (const q of ['w1', 'W1', ' w1 ', 'ống kính']) {
+        expect(await search({ q })).toMatchObject({ codes: ['W1'], total: 1 });
+      }
+      for (const q of ['%', '_', '\\']) {
+        expect(await search({ q })).toMatchObject({ codes: [], total: 0 });
+      }
+      expect((await search({ q: '' })).total).toBe(5);
+      expect(await search({ typeId: randomUUID() })).toMatchObject({ codes: [], total: 0 });
+      const tooLong = await get('equipment')
+        .query({ q: 'a'.repeat(101) })
+        .expect(400);
+      expect(tooLong.body).toMatchObject({ code: 'VALIDATION_FAILED' });
+      await get('equipment').query({ typeId: 'webcam' }).expect(400);
+    });
+
+    it('TC-2-95 counts every kind, whichever one is chosen', async () => {
+      const second = await search({ typeId: types.Webcam!, page: 2, pageSize: 1 });
+      expect(second).toEqual({ codes: ['W2'], total: 2, byType: counts(2, 2, 1) });
+      expect(second.byType).toHaveLength(5);
+      expect(await search({ q: 'w2' })).toEqual({
+        codes: ['W2'],
+        total: 1,
+        byType: counts(1, 0, 0),
+      });
+    });
+
+    it('does not count what the viewer may not see', async () => {
+      await addDevice(owner.db, { type: 'Webcam', code: 'WC-CU', status: 'INACTIVE' });
+      await addDevice(owner.db, { type: 'Webcam', code: 'WC-PC', roomId: rooms.phongCu.id });
+      expect((await search({})).byType).toEqual(counts(4, 2, 1));
+      expect((await search({}, organizer)).byType).toEqual(counts(2, 2, 1));
+      expect((await search({ q: 'wc-' }, organizer)).total).toBe(0);
+    });
   });
 
   it('shows retired devices, and devices in retired rooms, to administrators only', async () => {
