@@ -6,6 +6,13 @@ import type { Config } from '../platform/config.js';
 import type { Database, Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
 import { requireBookingTime, Time } from './booking-time.js';
+import {
+  equipmentNeeds,
+  nameTypes,
+  selectFreeDevices,
+  type EquipmentNeed,
+  type Period,
+} from './free-devices.js';
 import { meetingState, MeetingState, type MeetingFacts } from './meeting-state.js';
 
 /** Any https address, but not one that hides its real host behind a user name. */
@@ -33,6 +40,10 @@ export const NewMeeting = z.strictObject({
     .refine((text) => text === '' || isMeetingUrl(text))
     .nullish()
     .transform(optionalText),
+  /** Movable devices to bring, beside what the room has. */
+  equipment: equipmentNeeds(
+    z.strictObject({ typeId: z.uuid().toLowerCase(), count: z.int().min(1).max(100) }),
+  ).default([]),
 });
 export type NewMeeting = z.infer<typeof NewMeeting>;
 
@@ -112,6 +123,7 @@ export const bookMeeting = (
       .values({ meeting_id: id, room_id: roomId, start_at: startAt, end_at: endAt })
       .execute()
       .catch(refuseBookedRoom);
+    await holdDevices(trx, id, request, request.equipment);
     return readMeeting(trx, now, user, id);
   });
 
@@ -171,6 +183,65 @@ function refuseBookedRoom(error: unknown): never {
   throw error;
 }
 
+/** Holds a free device for each one asked, or says which types do not have enough. */
+async function holdDevices(
+  trx: Queryable,
+  meetingId: string,
+  period: Period,
+  equipment: EquipmentNeed[],
+) {
+  if (equipment.length === 0) return;
+  const typeIds = equipment.map(({ typeId }) => typeId);
+  // People who want the same type wait here, so each of them sees what the one before took.
+  const types = await trx
+    .selectFrom('equipment_types')
+    .select(['id', 'name'])
+    .where('id', 'in', typeIds)
+    .orderBy('id')
+    .forNoKeyUpdate()
+    .execute();
+  const needs = nameTypes(equipment, types);
+  // All the free ones, not only as many as needed: one of them may be going to maintenance.
+  const free = await selectFreeDevices(trx, period)
+    .select(['e.id', 'e.equipment_type_id'])
+    .where('e.equipment_type_id', 'in', typeIds)
+    .orderBy('e.id')
+    .forNoKeyUpdate()
+    .execute();
+  const split = needs.map(({ type, count }) => ({
+    type,
+    count,
+    devices: free.filter((device) => device.equipment_type_id === type.id),
+  }));
+  const missing = split
+    .filter(({ count, devices }) => devices.length < count)
+    .map(({ type, count, devices }) => ({
+      typeId: type.id,
+      type: type.name,
+      asked: count,
+      free: devices.length,
+    }));
+  if (missing.length > 0) {
+    const left = missing.map((item) => `${item.type} còn ${item.free}`).join(', ');
+    throw new AppError('EQUIPMENT_UNAVAILABLE', `Không đủ thiết bị trong khung giờ này: ${left}.`, {
+      missing,
+    });
+  }
+  await trx
+    .insertInto('equipment_bookings')
+    .values(
+      split.flatMap(({ count, devices }) =>
+        devices.slice(0, count).map(({ id }) => ({
+          meeting_id: meetingId,
+          equipment_id: id,
+          start_at: period.startAt,
+          end_at: period.endAt,
+        })),
+      ),
+    )
+    .execute();
+}
+
 async function readMeeting(
   db: Queryable,
   now: Date,
@@ -205,6 +276,16 @@ async function readMeeting(
     ])
     .where('m.id', '=', id)
     .executeTakeFirstOrThrow();
+  const equipment = await db
+    .selectFrom('equipment_bookings as b')
+    .innerJoin('equipment as e', 'e.id', 'b.equipment_id')
+    .innerJoin('equipment_types as t', 't.id', 'e.equipment_type_id')
+    .select(['t.name as type', 'e.asset_code as assetCode', 'e.name'])
+    .where('b.meeting_id', '=', id)
+    .where('b.status', '=', 'RESERVED')
+    .orderBy('t.name')
+    .orderBy('e.asset_code')
+    .execute();
   const { start_at: startAt, end_at: endAt } = meeting;
   return {
     id: meeting.id,
@@ -219,7 +300,7 @@ async function readMeeting(
     ),
     room: { id: meeting.room_id, name: meeting.room_name, location: meeting.room_location },
     organizer: { id: meeting.organizer_id, fullName: meeting.organizer_name },
-    equipment: [], // devices cannot be booked yet
+    equipment,
     meetingUrl: meeting.meeting_url,
     version: meeting.version,
     myResponse: meeting.my_response,

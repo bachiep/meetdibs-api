@@ -4,7 +4,6 @@ import { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { bookMeeting, type Meeting } from '../../src/booking/book-meeting.js';
 import type { DB } from '../../src/platform/database/schema.js';
-import { book, type BookingRequest, type BookingResult } from '../support/booking.js';
 import { asAdmin, createTestDatabase } from '../support/database.js';
 
 const SESSIONS = 50;
@@ -20,6 +19,7 @@ const PROJECTOR = id(3, 0);
 const MICROPHONE = id(3, 1);
 
 const ROOM_TAKEN = { code: 'ROOM_UNAVAILABLE', details: { reason: 'BOOKED' } };
+const NO_DEVICE = { code: 'EQUIPMENT_UNAVAILABLE', details: { missing: [{ free: 0 }] } };
 
 /** Lets the service use one session, as if its pool held only that one. */
 const databaseOn = (client: Client) =>
@@ -111,17 +111,28 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
     return Promise.all(running);
   }
 
-  const bookTogether = (requests: Omit<BookingRequest, 'organizer' | 'gate'>[]) =>
-    together(requests.length, (gate, index) =>
-      book(sessions[index]!, { organizer: USER, gate, ...requests[index]! }),
+  /** Writes a booking of the first room as code that forgot to lock it would. */
+  async function writeBooking(client: Client) {
+    const { rows } = await client.query<{ id: string }>(
+      `INSERT INTO meetings (organizer_id, title, expected_attendees, start_at, end_at)
+       VALUES ($1, 'Test', 4, '2027-03-01 09:00+07', '2027-03-01 10:00+07') RETURNING id`,
+      [USER],
     );
+    await client.query(
+      `INSERT INTO room_bookings (meeting_id, room_id, start_at, end_at)
+       VALUES ($1, $2, '2027-03-01 09:00+07', '2027-03-01 10:00+07')`,
+      [rows[0]!.id, room(0)],
+    );
+  }
 
   /** Calls the real service, holding every room until all the calls are waiting for a lock. */
-  async function bookForReal(requests: { by: string; room: string; key?: string }[]) {
+  async function bookForReal(
+    requests: { by: string; room: string; key?: string; devices?: string[] }[],
+  ) {
     await holder.query('BEGIN');
     await holder.query('SELECT id FROM rooms ORDER BY id FOR NO KEY UPDATE');
     const running = Promise.allSettled(
-      requests.map(({ by, room: roomId, key = randomUUID() }, index) =>
+      requests.map(({ by, room: roomId, key = randomUUID(), devices = [] }, index) =>
         bookMeeting(
           databaseOn(sessions[index]!),
           { bookingDaysAhead: 90, bookingMaxUpcoming: 30 },
@@ -136,6 +147,7 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
             endAt: new Date('2027-03-01T10:00:00+07:00'),
             expectedAttendees: 4,
             meetingUrl: null,
+            equipment: devices.map((typeId) => ({ typeId, count: 1 })),
           },
         ),
       ),
@@ -185,7 +197,6 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
     return rows;
   }
 
-  const failures = (results: BookingResult[]) => results.filter((result) => !result.ok);
   const everyRound = async (check: () => Promise<void>) => {
     for (let round = 0; round < ROUNDS; round++) {
       await reset();
@@ -196,13 +207,22 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
 
   it('C1 the constraint alone lets exactly one session in', async () => {
     await everyRound(async () => {
-      const results = await bookTogether(
-        Array.from({ length: SESSIONS }, () => ({ room: room(0), lockRoom: false })),
-      );
-      expect(failures(results)).toHaveLength(SESSIONS - 1);
-      for (const failure of failures(results)) {
-        expect(['23P01', '40P01']).toContain((failure as { code: string }).code);
-      }
+      const codes = await together(SESSIONS, async (gate, index) => {
+        const client = sessions[index]!;
+        await client.query('BEGIN');
+        await gate();
+        try {
+          await writeBooking(client);
+          await client.query('COMMIT');
+          return 'BOOKED';
+        } catch (error) {
+          await client.query('ROLLBACK');
+          return (error as { code: string }).code;
+        }
+      });
+      const failures = codes.filter((code) => code !== 'BOOKED');
+      expect(failures).toHaveLength(SESSIONS - 1);
+      for (const code of failures) expect(['23P01', '40P01']).toContain(code);
       expect(await count('room_bookings')).toBe(1);
     });
   });
@@ -230,28 +250,22 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
   it('C4 asking for the last two devices in opposite order never deadlocks', async () => {
     await owner.query(`UPDATE equipment SET status = 'MAINTENANCE' WHERE id = '${id(4, 2)}'`);
     await everyRound(async () => {
-      const results = await bookTogether([
-        { room: room(0), deviceTypes: [PROJECTOR, MICROPHONE] },
-        { room: room(1), deviceTypes: [MICROPHONE, PROJECTOR] },
+      const { refused } = await bookForReal([
+        { by: person(0), room: room(0), devices: [PROJECTOR, MICROPHONE] },
+        { by: person(1), room: room(1), devices: [MICROPHONE, PROJECTOR] },
       ]);
-      expect(failures(results)).toMatchObject([{ code: 'NO_FREE_DEVICE' }]);
+      expect(refused).toMatchObject([
+        { ...NO_DEVICE, details: { missing: [{ free: 0 }, { free: 0 }] } },
+      ]);
     });
   });
 
   it('C5 a missing device leaves nothing behind', async () => {
     await everyRound(async () => {
-      const first = await book(sessions[0]!, {
-        organizer: USER,
-        room: room(0),
-        deviceTypes: [PROJECTOR],
-      });
-      expect(first.ok).toBe(true);
-      const second = await book(sessions[1]!, {
-        organizer: USER,
-        room: room(1),
-        deviceTypes: [PROJECTOR],
-      });
-      expect(second).toMatchObject({ ok: false, code: 'NO_FREE_DEVICE' });
+      const first = await bookForReal([{ by: USER, room: room(0), devices: [PROJECTOR] }]);
+      expect(first.refused).toEqual([]);
+      const second = await bookForReal([{ by: USER, room: room(1), devices: [PROJECTOR] }]);
+      expect(second.refused).toMatchObject([NO_DEVICE]);
       expect([
         await count('meetings'),
         await count('room_bookings'),
@@ -260,20 +274,17 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
     });
   });
 
-  it('C6 the slower session starts over and takes the other device', async () => {
-    let retried = 0;
+  it('C6 the slower session takes the other device', async () => {
     await everyRound(async () => {
-      const results = await bookTogether([
-        { room: room(0), deviceTypes: [MICROPHONE] },
-        { room: room(1), deviceTypes: [MICROPHONE] },
+      const { refused } = await bookForReal([
+        { by: person(0), room: room(0), devices: [MICROPHONE] },
+        { by: person(1), room: room(1), devices: [MICROPHONE] },
       ]);
-      expect(failures(results)).toEqual([]);
-      retried += results.filter((result) => result.attempts > 1).length;
+      expect(refused).toEqual([]);
       const { rows } = await owner.query('SELECT DISTINCT equipment_id FROM equipment_bookings');
       expect(rows).toHaveLength(2);
       expect([await count('meetings'), await count('room_bookings')]).toEqual([2, 2]);
     });
-    expect(retried, 'the race never happened, so this proved nothing').toBeGreaterThan(0);
   });
 
   it('C7 the same request sent twice makes one meeting and both succeed', async () => {
@@ -296,18 +307,7 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
         room(0),
       ]);
       await gate();
-      if (rowCount === 0) {
-        const { rows } = await client.query<{ id: string }>(
-          `INSERT INTO meetings (organizer_id, title, expected_attendees, start_at, end_at)
-           VALUES ($1, 'Test', 4, '2027-03-01 09:00+07', '2027-03-01 10:00+07') RETURNING id`,
-          [USER],
-        );
-        await client.query(
-          `INSERT INTO room_bookings (meeting_id, room_id, start_at, end_at)
-           VALUES ($1, $2, '2027-03-01 09:00+07', '2027-03-01 10:00+07')`,
-          [rows[0]!.id, room(0)],
-        );
-      }
+      if (rowCount === 0) await writeBooking(client);
       await client.query('COMMIT');
       return rowCount === 0;
     });

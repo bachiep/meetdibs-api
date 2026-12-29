@@ -1,9 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { Client } from 'pg';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startApp, WEB } from '../support/app.js';
-import { book } from '../support/booking.js';
 import { addMeeting } from '../support/meetings.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
 import { addDevice, addSharedRooms } from '../support/rooms.js';
@@ -215,20 +213,28 @@ describe('changing the status of rooms and equipment', () => {
   });
 
   it('TC-2-22 AC-US11-06 never both books and retires a room', { timeout: 30_000 }, async () => {
-    const app = new Client({ connectionString: running.database.url('meetdibs_app') });
-    await app.connect();
-    try {
-      for (let round = 0; round < 20; round++) {
-        await owner.db.query('TRUNCATE meetings CASCADE');
-        await owner.db.query("UPDATE rooms SET status = 'ACTIVE' WHERE id = $1", [rooms.hoaDao.id]);
-        const [booked, retired] = await Promise.all([
-          book(app, { organizer: binh.id, room: rooms.hoaDao.id }),
-          put(`rooms/${rooms.hoaDao.id}/status`, { status: 'INACTIVE' }),
-        ]);
-        expect([booked.ok, retired.status]).toEqual(booked.ok ? [true, 409] : [false, 200]);
-      }
-    } finally {
-      await app.end();
+    for (let round = 0; round < 20; round++) {
+      await owner.db.query('TRUNCATE meetings CASCADE');
+      await owner.db.query("UPDATE rooms SET status = 'ACTIVE' WHERE id = $1", [rooms.hoaDao.id]);
+      const [booked, retired] = await Promise.all([
+        request(running.server)
+          .post('/api/v1/meetings')
+          .set('Origin', WEB)
+          .set('Cookie', binh.cookie)
+          .send({
+            requestKey: randomUUID(),
+            roomId: rooms.hoaDao.id,
+            title: 'Họp',
+            startAt: '2026-12-29T09:00:00+07:00',
+            endAt: '2026-12-29T10:00:00+07:00',
+            expectedAttendees: 4,
+          }),
+        put(`rooms/${rooms.hoaDao.id}/status`, { status: 'INACTIVE' }),
+      ]);
+      expect([
+        [201, 409],
+        [409, 200],
+      ]).toContainEqual([booked.status, retired.status]);
     }
   });
 
