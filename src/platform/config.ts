@@ -8,6 +8,8 @@ const Env = z
     DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
     // Set only when Nginx is in front: the client address is then read from the header Nginx sets.
     BEHIND_PROXY: z.stringbool().default(false),
+    BOOKING_DAYS_AHEAD: z.coerce.number().int().min(1).default(90),
+    BOOKING_MAX_UPCOMING: z.coerce.number().int().min(1).default(30),
   })
   .refine((env) => env.NODE_ENV !== 'production' || env.APP_URL.startsWith('https:'), {
     path: ['APP_URL'],
@@ -20,6 +22,10 @@ export abstract class Config {
   abstract readonly secureCookies: boolean;
   abstract readonly databaseUrl: string;
   abstract readonly behindProxy: boolean;
+  /** How many days ahead a meeting may start. */
+  abstract readonly bookingDaysAhead: number;
+  /** How many coming meetings one organizer may have. */
+  abstract readonly bookingMaxUpcoming: number;
 }
 
 export function loadConfig(source: Record<string, string | undefined>): Config {
@@ -37,5 +43,7 @@ export function loadConfig(source: Record<string, string | undefined>): Config {
     secureCookies: web.protocol === 'https:',
     databaseUrl: env.DATABASE_URL,
     behindProxy: env.BEHIND_PROXY,
+    bookingDaysAhead: env.BOOKING_DAYS_AHEAD,
+    bookingMaxUpcoming: env.BOOKING_MAX_UPCOMING,
   };
 }

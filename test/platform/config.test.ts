@@ -9,7 +9,12 @@ const valid = {
 
 describe('configuration', () => {
   it('fills in the defaults', () => {
-    expect(loadConfig(valid)).toMatchObject({ port: 3000, webOrigin: 'http://localhost:5173' });
+    expect(loadConfig(valid)).toMatchObject({
+      port: 3000,
+      webOrigin: 'http://localhost:5173',
+      bookingDaysAhead: 90,
+      bookingMaxUpcoming: 30,
+    });
   });
 
   it('names every missing or wrong variable without printing any value', () => {

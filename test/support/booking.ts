@@ -1,15 +1,14 @@
 import type { Client } from 'pg';
 
 /**
- * The booking transaction in plain SQL, used to prove the design before the booking service exists.
- * Lock order for every flow: meeting, room, then devices by id.
+ * The booking transaction in plain SQL, for what `bookMeeting` cannot do: leave out the room lock,
+ * and, until it takes equipment, pick devices.
  */
 export interface BookingRequest {
   organizer: string;
   room: string;
   /** One free device is picked for each type. */
   deviceTypes?: string[];
-  requestKey?: string;
   lockRoom?: boolean;
   /** Awaited after BEGIN and before the first write, so that all sessions start together. */
   gate?: () => Promise<unknown>;
@@ -32,21 +31,13 @@ class RoomClosed extends Error {
 }
 
 async function attemptBooking(db: Client, request: BookingRequest): Promise<string> {
-  const { organizer, room, deviceTypes = [], requestKey, lockRoom = true } = request;
+  const { organizer, room, deviceTypes = [], lockRoom = true } = request;
   const created = await db.query<{ id: string }>(
-    `INSERT INTO meetings (organizer_id, title, expected_attendees, start_at, end_at, request_key, request_hash)
-     VALUES ($1, 'Test', 4, $2, $3, $4::text, CASE WHEN $4::text IS NOT NULL THEN 'hash' END)
-     ON CONFLICT (organizer_id, request_key) DO NOTHING RETURNING id`,
-    [organizer, START, END, requestKey],
+    `INSERT INTO meetings (organizer_id, title, expected_attendees, start_at, end_at)
+     VALUES ($1, 'Test', 4, $2, $3) RETURNING id`,
+    [organizer, START, END],
   );
-  const meeting = created.rows[0]?.id;
-  if (!meeting) {
-    const existing = await db.query<{ id: string }>(
-      'SELECT id FROM meetings WHERE organizer_id = $1 AND request_key = $2',
-      [organizer, requestKey],
-    );
-    return existing.rows[0]!.id;
-  }
+  const meeting = created.rows[0]!.id;
 
   if (lockRoom) {
     const locked = await db.query<{ status: string }>(
