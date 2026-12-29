@@ -363,19 +363,22 @@ describe('booking a meeting', () => {
     await owner.db.query('BEGIN');
     await owner.db.query(change, [id]);
     const answer = refused(input('10:00', '11:00'), person);
-    await expect
-      .poll(
-        async () =>
-          (
-            await owner.db.query(
-              `SELECT pid FROM pg_locks
-               WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`,
-            )
-          ).rowCount,
-        { interval: 5, timeout: 5_000 },
-      )
-      .toBe(1);
-    await owner.db.query('COMMIT');
+    try {
+      await expect
+        .poll(
+          async () =>
+            (
+              await owner.db.query(
+                `SELECT pid FROM pg_locks
+                 WHERE NOT granted AND pg_backend_pid() = ANY(pg_blocking_pids(pid))`,
+              )
+            ).rowCount,
+          { interval: 5, timeout: 5_000 },
+        )
+        .toBe(1);
+    } finally {
+      await owner.db.query('COMMIT');
+    }
     return answer;
   };
 
