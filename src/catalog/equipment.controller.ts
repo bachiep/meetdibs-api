@@ -5,7 +5,6 @@ import type { CurrentUser } from '../identity/sessions.js';
 import { Database } from '../platform/database/database.js';
 import { Access } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
-import { PageQuery } from '../platform/http/page.js';
 import { ZodPipe } from '../platform/http/zod.pipe.js';
 import {
   addDevice,
@@ -13,6 +12,7 @@ import {
   Device,
   DeviceChanges,
   DeviceList,
+  DeviceQuery,
   EquipmentTypeList,
   listDevices,
   listEquipmentTypes,
@@ -32,7 +32,7 @@ export class EquipmentController {
 
   @Get('equipment')
   @Returns(DeviceList)
-  list(@Query(new ZodPipe(PageQuery)) query: PageQuery, @SignedInUser() user: CurrentUser) {
+  list(@Query(new ZodPipe(DeviceQuery)) query: DeviceQuery, @SignedInUser() user: CurrentUser) {
     return listDevices(this.db, { seesRetired: user.roles.includes('ADMIN') }, query);
   }
 

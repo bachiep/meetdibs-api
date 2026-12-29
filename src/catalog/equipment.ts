@@ -3,7 +3,7 @@ import { DatabaseError } from 'pg';
 import { z } from 'zod';
 import type { Database, Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
-import type { PageQuery } from '../platform/http/page.js';
+import { PageQuery } from '../platform/http/page.js';
 import { ResourceStatus } from './rooms.js';
 
 const Named = z.strictObject({ id: z.uuid(), name: z.string() });
@@ -20,7 +20,19 @@ export const Device = z.strictObject({
   status: ResourceStatus,
 });
 export type Device = z.infer<typeof Device>;
-export const DeviceList = z.strictObject({ items: z.array(Device), total: z.int() });
+export const DeviceList = z.strictObject({
+  items: z.array(Device),
+  total: z.int(),
+  /** Every kind, also with none: how many devices match `q`, whichever kind is chosen. */
+  byType: z.array(z.strictObject({ typeId: z.uuid(), count: z.int() })),
+});
+
+export const DeviceQuery = PageQuery.extend({
+  /** A part of the name or the asset code. */
+  q: z.string().trim().max(100).default(''),
+  typeId: z.uuid().optional(),
+});
+export type DeviceQuery = z.infer<typeof DeviceQuery>;
 
 const assetCode = z.string().trim().min(1).max(50);
 const name = z.string().trim().min(1).max(100);
@@ -54,7 +66,7 @@ export async function listEquipmentTypes(
   return { items };
 }
 
-const visibleDevices = (db: Queryable, { seesRetired }: Viewer) =>
+const visibleDevices = (db: Queryable, { seesRetired }: Viewer, q = '') =>
   db
     .selectFrom('equipment as e')
     .innerJoin('equipment_types as t', 't.id', 'e.equipment_type_id')
@@ -63,10 +75,17 @@ const visibleDevices = (db: Queryable, { seesRetired }: Viewer) =>
       query
         .where('e.status', '<>', 'INACTIVE')
         .where((eb) => eb.or([eb('r.id', 'is', null), eb('r.status', '<>', 'INACTIVE')])),
+    )
+    // Not LIKE: % and _ are looked for as they are.
+    .$if(q !== '', (query) =>
+      query.where(
+        sql<boolean>`(strpos(lower(e.name), lower(${q})) > 0
+          OR strpos(lower(e.asset_code), lower(${q})) > 0)`,
+      ),
     );
 
-const selectDevices = (db: Queryable, viewer: Viewer) =>
-  visibleDevices(db, viewer).select((eb) => [
+const selectDevices = (db: Queryable, viewer: Viewer, q?: string) =>
+  visibleDevices(db, viewer, q).select((eb) => [
     'e.id',
     't.id as type_id',
     't.name as type_name',
@@ -93,21 +112,36 @@ const toDevice = (row: Row): Device => ({
 export async function listDevices(
   db: Queryable,
   viewer: Viewer,
-  { page, pageSize }: PageQuery,
+  { page, pageSize, q, typeId }: DeviceQuery,
 ): Promise<z.infer<typeof DeviceList>> {
-  const [rows, count] = await Promise.all([
-    selectDevices(db, viewer)
+  const [rows, byType] = await Promise.all([
+    selectDevices(db, viewer, q)
+      .$if(typeId !== undefined, (query) => query.where('t.id', '=', typeId!))
       .orderBy('t.name')
       .orderBy('e.asset_code')
       .orderBy('e.id')
       .limit(pageSize)
       .offset((page - 1) * pageSize)
       .execute(),
-    visibleDevices(db, viewer)
-      .select((eb) => eb.cast<number>(eb.fn.countAll(), 'integer').as('total'))
-      .executeTakeFirstOrThrow(),
+    db
+      .selectFrom('equipment_types as k')
+      .leftJoin(
+        visibleDevices(db, viewer, q).select(['e.id', 'e.equipment_type_id']).as('d'),
+        'd.equipment_type_id',
+        'k.id',
+      )
+      .select((eb) => [
+        'k.id as typeId',
+        eb.cast<number>(eb.fn.count('d.id'), 'integer').as('count'),
+      ])
+      .groupBy('k.id')
+      .orderBy('k.name')
+      .execute(),
   ]);
-  return { items: rows.map(toDevice), total: count.total };
+  const total = byType
+    .filter((kind) => typeId === undefined || kind.typeId === typeId)
+    .reduce((sum, { count }) => sum + count, 0);
+  return { items: rows.map(toDevice), total, byType };
 }
 
 const noSuchDevice = () => new AppError('NOT_FOUND', 'Không tìm thấy thiết bị.');

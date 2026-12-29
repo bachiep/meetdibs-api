@@ -19,7 +19,7 @@ Không commit thẳng lên `main` và `develop`. Ngoại lệ duy nhất là com
 
 ## Commit
 
-Theo Conventional Commits: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`. Mỗi commit là một thay đổi logic hoàn chỉnh. Ví dụ: `feat(bookings): reject overlapping room bookings`.
+Theo Conventional Commits: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`. Mỗi commit là một thay đổi logic hoàn chỉnh. Ví dụ: `feat(bookings): reject overlapping room bookings`. Dòng cuối nội dung commit và PR ghi task đang làm: `Task: <mã task> <tên task>`.
 
 ## Quy trình một thay đổi
 
