@@ -2,7 +2,8 @@ import { Kysely, PostgresDialect } from 'kysely';
 import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { bookMeeting, type Meeting } from '../../src/booking/book-meeting.js';
+import { bookMeeting } from '../../src/booking/book-meeting.js';
+import type { Meeting } from '../../src/booking/meetings.js';
 import type { DB } from '../../src/platform/database/schema.js';
 import { asAdmin, createTestDatabase } from '../support/database.js';
 

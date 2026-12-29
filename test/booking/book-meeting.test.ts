@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { Meeting } from '../../src/booking/book-meeting.js';
+import { Meeting } from '../../src/booking/meetings.js';
 import { insertSession } from '../../src/identity/sessions.js';
 import { Database } from '../../src/platform/database/database.js';
 import { startApp, WEB } from '../support/app.js';

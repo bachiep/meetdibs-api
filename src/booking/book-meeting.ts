@@ -13,7 +13,7 @@ import {
   type EquipmentNeed,
   type Period,
 } from './free-devices.js';
-import { meetingState, MeetingState, type MeetingFacts } from './meeting-state.js';
+import { readMeeting, type Meeting } from './meetings.js';
 
 /** Any https address, but not one that hides its real host behind a user name. */
 function isMeetingUrl(text: string) {
@@ -46,24 +46,6 @@ export const NewMeeting = z.strictObject({
   ).default([]),
 });
 export type NewMeeting = z.infer<typeof NewMeeting>;
-
-export const Meeting = z.strictObject({
-  id: z.uuid(),
-  title: z.string(),
-  description: z.string().nullable(),
-  startAt: z.iso.datetime(),
-  endAt: z.iso.datetime(),
-  expectedAttendees: z.int(),
-  state: MeetingState,
-  room: z.strictObject({ id: z.uuid(), name: z.string(), location: z.string().nullable() }),
-  organizer: z.strictObject({ id: z.uuid(), fullName: z.string() }),
-  equipment: z.array(z.strictObject({ type: z.string(), assetCode: z.string(), name: z.string() })),
-  meetingUrl: z.string().nullable(),
-  version: z.int(),
-  /** Null for someone who was not invited, such as the organizer. */
-  myResponse: z.enum(['PENDING', 'ACCEPTED', 'DECLINED']).nullable(),
-});
-export type Meeting = z.infer<typeof Meeting>;
 
 type Limits = Pick<Config, 'bookingDaysAhead' | 'bookingMaxUpcoming'>;
 
@@ -240,69 +222,4 @@ async function holdDevices(
       ),
     )
     .execute();
-}
-
-async function readMeeting(
-  db: Queryable,
-  now: Date,
-  viewer: CurrentUser,
-  id: string,
-): Promise<Meeting> {
-  const meeting = await db
-    .selectFrom('meetings as m')
-    .innerJoin('room_bookings as b', 'b.meeting_id', 'm.id')
-    .innerJoin('rooms as r', 'r.id', 'b.room_id')
-    .innerJoin('users as u', 'u.id', 'm.organizer_id')
-    .leftJoin('meeting_participants as p', (join) =>
-      join.onRef('p.meeting_id', '=', 'm.id').on('p.user_id', '=', viewer.id),
-    )
-    .select((eb) => [
-      'm.id',
-      'm.title',
-      'm.description',
-      'm.start_at',
-      'm.end_at',
-      'm.expected_attendees',
-      'm.meeting_url',
-      'm.version',
-      eb.ref('m.status').$castTo<MeetingFacts['status']>().as('status'),
-      eb.ref('b.status').$castTo<MeetingFacts['bookingStatus']>().as('booking_status'),
-      'r.id as room_id',
-      'r.name as room_name',
-      'r.location as room_location',
-      'u.id as organizer_id',
-      'u.full_name as organizer_name',
-      eb.ref('p.response').$castTo<Meeting['myResponse']>().as('my_response'),
-    ])
-    .where('m.id', '=', id)
-    .executeTakeFirstOrThrow();
-  const equipment = await db
-    .selectFrom('equipment_bookings as b')
-    .innerJoin('equipment as e', 'e.id', 'b.equipment_id')
-    .innerJoin('equipment_types as t', 't.id', 'e.equipment_type_id')
-    .select(['t.name as type', 'e.asset_code as assetCode', 'e.name'])
-    .where('b.meeting_id', '=', id)
-    .where('b.status', '=', 'RESERVED')
-    .orderBy('t.name')
-    .orderBy('e.asset_code')
-    .execute();
-  const { start_at: startAt, end_at: endAt } = meeting;
-  return {
-    id: meeting.id,
-    title: meeting.title,
-    description: meeting.description,
-    startAt: startAt.toISOString(),
-    endAt: endAt.toISOString(),
-    expectedAttendees: meeting.expected_attendees,
-    state: meetingState(
-      { status: meeting.status, bookingStatus: meeting.booking_status, startAt, endAt },
-      now,
-    ),
-    room: { id: meeting.room_id, name: meeting.room_name, location: meeting.room_location },
-    organizer: { id: meeting.organizer_id, fullName: meeting.organizer_name },
-    equipment,
-    meetingUrl: meeting.meeting_url,
-    version: meeting.version,
-    myResponse: meeting.my_response,
-  };
 }

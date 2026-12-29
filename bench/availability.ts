@@ -2,6 +2,8 @@ import { Kysely, PostgresDialect, type CompiledQuery } from 'kysely';
 import { Pool } from 'pg';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { AvailabilityQuery, findRooms } from '../src/booking/availability.js';
+import { listMeetings } from '../src/booking/meetings.js';
+import { readRoomSchedule } from '../src/booking/room-schedule.js';
 import type { CurrentUser } from '../src/identity/sessions.js';
 import type { Queryable } from '../src/platform/database/database.js';
 import { startApp, WEB } from '../test/support/app.js';
@@ -128,14 +130,15 @@ it('TC-2-57 TR-17 answers 95% of searches within 500 ms', async () => {
   expect(times[Math.ceil(CALLS * 0.95) - 1]).toBeLessThan(500);
 }, 120_000);
 
-it('TC-2-57 TR-17 finds both overlaps through an index', async () => {
+/** Runs the plan of every query that the work sends. */
+async function explain(work: (db: Queryable) => Promise<unknown>) {
   const queries: CompiledQuery[] = [];
   const pool = new Pool({ connectionString: running.database.url('meetdibs_app') });
   const db = new Kysely({
     dialect: new PostgresDialect({ pool }),
     log: ({ query }) => void queries.push(query),
   });
-  await findRooms(db as Queryable, 90, NOW, {} as CurrentUser, AvailabilityQuery.parse(search(12)));
+  await work(db as Queryable);
   const plans: string[] = [];
   for (const { sql, parameters } of queries) {
     const plan = await pool.query<{ 'QUERY PLAN': string }>(`EXPLAIN (ANALYZE, BUFFERS) ${sql}`, [
@@ -145,8 +148,57 @@ it('TC-2-57 TR-17 finds both overlaps through an index', async () => {
   }
   await db.destroy();
   console.log(plans.join('\n\n'));
+  return plans;
+}
+
+it('TC-2-57 TR-17 finds both overlaps through an index', async () => {
+  const plans = await explain((db) =>
+    findRooms(db, 90, NOW, {} as CurrentUser, AvailabilityQuery.parse(search(12))),
+  );
   expect(plans).toHaveLength(2);
   expect(plans[0]).toContain('equipment_bookings_no_overlap');
   expect(plans[1]).toContain('room_bookings_no_overlap');
   expect(plans.join()).not.toMatch(/Seq Scan on (room|equipment)_bookings/);
 });
+
+it('KT-12 answers 95% of room schedules within 500 ms', async () => {
+  const times: number[] = [];
+  for (let n = 0; n < CALLS; n++) {
+    const date = search(n).startAt.slice(0, 10);
+    const start = performance.now();
+    const response = await fetch(`${base}/rooms/schedule?date=${date}`, { headers: { cookie } });
+    const { rooms } = (await response.json()) as { rooms: { busy: unknown[] }[] };
+    times.push(performance.now() - start);
+    expect(rooms).toHaveLength(100);
+    expect(rooms.flatMap(({ busy }) => busy)).toHaveLength(1000);
+  }
+  times.sort((a, b) => a - b);
+  const at = (share: number) => `${times[Math.ceil(CALLS * share) - 1]!.toFixed(1)} ms`;
+  console.log(`schedules: 50%: ${at(0.5)}, 95%: ${at(0.95)}, slowest: ${at(1)}`);
+  expect(times[Math.ceil(CALLS * 0.95) - 1]).toBeLessThan(500);
+}, 120_000);
+
+it('KT-12 reads a day of every room, and a week of one person, without the whole history', async () => {
+  // One person holds 2,500 meetings of the 250,000, and is invited to as many.
+  const { id } = await owner.addUser({ roles: ['ORGANIZER'], password: false });
+  await owner.db.query(
+    `UPDATE meetings SET organizer_id = $1 WHERE id IN (
+       SELECT meeting_id FROM room_bookings WHERE room_id = (SELECT id FROM rooms WHERE name = 'Room 1'))`,
+    [id],
+  );
+  await owner.db.query(
+    `INSERT INTO meeting_participants (meeting_id, user_id)
+     SELECT meeting_id, $1 FROM room_bookings
+     WHERE room_id = (SELECT id FROM rooms WHERE name = 'Room 2')`,
+    [id],
+  );
+  await owner.db.query('VACUUM ANALYZE');
+  const viewer = { id, roles: ['ORGANIZER'] } as CurrentUser;
+
+  const day = await explain((db) => readRoomSchedule(db, viewer, { date: '2027-01-05' }));
+  expect(day.join()).not.toMatch(/Seq Scan on (room_bookings|meetings)/);
+  const week = await explain((db) =>
+    listMeetings(db, NOW, viewer, { from: '2027-01-04', to: '2027-01-10' }),
+  );
+  expect(week.join()).not.toMatch(/Seq Scan on (room_bookings|meetings)/);
+}, 60_000);
