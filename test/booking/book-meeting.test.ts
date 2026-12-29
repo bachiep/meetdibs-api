@@ -7,7 +7,7 @@ import { Database } from '../../src/platform/database/database.js';
 import { startApp, WEB } from '../support/app.js';
 import { addMeeting } from '../support/meetings.js';
 import { connectOwner, type Role } from '../support/people.js';
-import { addSharedRooms } from '../support/rooms.js';
+import { addDevice, addRoom, addSharedRooms } from '../support/rooms.js';
 
 interface Person {
   id: string;
@@ -29,6 +29,9 @@ describe('booking a meeting', () => {
   let dung: Person;
   let chi: Person;
   let now: Date;
+  /** W1 is held by M1, when the shared meetings are there. */
+  let devices: { w1: string; w2: string; p1: string };
+  let typeIds: Map<string, string>;
 
   /** Times are Vietnam time; a time without a day is on D, 29/12/2026. */
   const at = (time: string) =>
@@ -49,6 +52,8 @@ describe('booking a meeting', () => {
     expectedAttendees: 5,
     ...more,
   });
+  const typeOf = (type: string) => ({ typeId: typeIds.get(type)!, type });
+  const need = (type: string, count: number) => ({ typeId: typeIds.get(type)!, count });
   const post = (body: object, person?: Person) =>
     request(running.server)
       .post('/api/v1/meetings')
@@ -91,6 +96,7 @@ describe('booking a meeting', () => {
       start: '2026-12-29 09:00',
       end: '2026-12-29 10:00',
       expected: 6,
+      deviceIds: [devices.w1],
     });
     await addMeeting(owner.db, {
       organizerId: dung.id,
@@ -131,6 +137,15 @@ describe('booking a meeting', () => {
     now = new Date(at('2026-12-28 14:03'));
     await owner.db.query('TRUNCATE rooms, equipment, meetings CASCADE');
     rooms = await addSharedRooms(owner.db);
+    devices = {
+      w1: await addDevice(owner.db, { type: 'Webcam', code: 'W1' }),
+      w2: await addDevice(owner.db, { type: 'Webcam', code: 'W2' }),
+      p1: await addDevice(owner.db, { type: 'Máy chiếu', code: 'P1' }),
+    };
+    const { rows } = await owner.db.query<{ id: string; name: string }>(
+      'SELECT id, name FROM equipment_types',
+    );
+    typeIds = new Map(rows.map(({ id, name }) => [name, id]));
   });
 
   describe('the link to an online meeting', () => {
@@ -359,10 +374,15 @@ describe('booking a meeting', () => {
   });
 
   /** Runs a change and holds its locks until the booking is waiting for them. */
-  const whileBookingWaits = async (change: string, id: string, person: Person) => {
+  const whileBookingWaits = async (
+    change: string,
+    id: string,
+    person: Person,
+    body = input('10:00', '11:00'),
+  ) => {
     await owner.db.query('BEGIN');
     await owner.db.query(change, [id]);
-    const answer = refused(input('10:00', '11:00'), person);
+    const answer = post(body, person).then((response) => response.body as Failure & Meeting);
     try {
       await expect
         .poll(
@@ -463,14 +483,16 @@ describe('booking a meeting', () => {
     }
   });
 
-  it.each(['meetings', 'room_bookings'])(
+  it.each(['meetings', 'room_bookings', 'equipment_bookings'])(
     'TC-3-30 TR-02 leaves nothing behind when it fails after writing %s',
     async (table) => {
       await owner.db.query(`
         CREATE FUNCTION break_down() RETURNS trigger LANGUAGE plpgsql AS
           $$ BEGIN RAISE EXCEPTION 'broken on purpose'; END $$;
         CREATE TRIGGER break_down AFTER INSERT ON ${table} EXECUTE FUNCTION break_down()`);
-      const body = input('10:00', '11:00');
+      const body = input('10:00', '11:00', {
+        equipment: [need('Webcam', 1), need('Máy chiếu', 1)],
+      });
       try {
         expect(await refused(body)).toMatchObject({ code: 'INTERNAL_ERROR' });
       } finally {
@@ -480,4 +502,179 @@ describe('booking a meeting', () => {
       await book(body);
     },
   );
+
+  describe('with equipment', { timeout: 60_000 }, () => {
+    const ROUNDS = 20;
+    const codes = ({ equipment }: Meeting) => equipment.map(({ assetCode }) => assetCode);
+    const outcomes = (answers: { body: unknown }[]) =>
+      answers.map(({ body }) => (body as Failure).code ?? 'BOOKED').sort();
+    const eachRound = async (check: () => Promise<void>) => {
+      for (let round = 0; round < ROUNDS; round++) {
+        await owner.db.query('TRUNCATE meetings CASCADE');
+        await check();
+      }
+    };
+
+    it('TC-3-31 AC-US12-01 holds the room and the devices together', async () => {
+      const body = input('11:00', '12:00', {
+        equipment: [need('Webcam', 2), need('Máy chiếu', 1)],
+      });
+      const meeting = await book(body);
+      expect(meeting.equipment).toEqual([
+        { type: 'Máy chiếu', assetCode: 'P1', name: 'P1' },
+        { type: 'Webcam', assetCode: 'W1', name: 'W1' },
+        { type: 'Webcam', assetCode: 'W2', name: 'W2' },
+      ]);
+      expect(await written()).toEqual([1, 1, 3, 0]);
+      expect(await book(body)).toEqual(meeting);
+      for (const type of ['Webcam', 'Máy chiếu']) {
+        expect(
+          await refused(
+            input('11:45', '12:45', { roomId: rooms.hoaSen.id, equipment: [need(type, 1)] }),
+          ),
+        ).toMatchObject({ code: 'EQUIPMENT_UNAVAILABLE', details: { missing: [{ free: 0 }] } });
+      }
+      const free = await request(running.server)
+        .get('/api/v1/rooms/availability')
+        .query({
+          startAt: at('11:00'),
+          endAt: at('12:00'),
+          attendees: 5,
+          equipment: `${typeIds.get('Webcam')}:1`,
+        })
+        .set('Cookie', dung.cookie);
+      expect(free.body).toEqual({ rooms: [], noneBecause: 'NO_EQUIPMENT' });
+
+      await owner.db.query(`UPDATE equipment_bookings SET status = 'RELEASED'`);
+      expect((await book(body)).equipment).toEqual([]);
+    });
+
+    it('TC-3-32 AC-US12-02 names every type that is missing and holds nothing', async () => {
+      await addSharedMeetings();
+      const before = await written();
+      const equipment = [need('Webcam', 2), need('Máy chiếu', 2)];
+      expect(await refused(input('09:00', '10:00', { equipment }))).toMatchObject({
+        code: 'EQUIPMENT_UNAVAILABLE',
+        details: {
+          missing: [
+            { ...typeOf('Webcam'), asked: 2, free: 1 },
+            { ...typeOf('Máy chiếu'), asked: 2, free: 1 },
+          ],
+        },
+      });
+      expect(await written()).toEqual(before);
+      await book(input('09:00', '10:00'));
+    });
+
+    it('TC-3-33 AC-US12-03 gives the last two devices to one of two people', async () => {
+      await owner.db.query(`UPDATE equipment SET status = 'MAINTENANCE' WHERE id = $1`, [
+        devices.w2,
+      ]);
+      const both = [need('Webcam', 1), need('Máy chiếu', 1)];
+      await eachRound(async () => {
+        const answers = await Promise.all([
+          post(input('14:00', '15:00', { equipment: both }), binh),
+          post(
+            input('14:00', '15:00', { roomId: rooms.hoaSen.id, equipment: both.toReversed() }),
+            dung,
+          ),
+        ]);
+        expect(outcomes(answers)).toEqual(['BOOKED', 'EQUIPMENT_UNAVAILABLE']);
+        expect(await written()).toEqual([1, 1, 2, 0]);
+      });
+    });
+
+    it('TC-3-34 AC-US12-04 brings a movable device, never one fixed in a room', async () => {
+      const inHoaLan = input('10:00', '11:00', { equipment: [need('Máy chiếu', 1)] });
+      expect(codes(await book(inHoaLan))).toEqual(['P1']);
+      const inHoaDao = input('11:00', '12:00', {
+        roomId: rooms.hoaDao.id,
+        expectedAttendees: 4,
+        equipment: [need('Máy chiếu', 2)],
+      });
+      expect(await refused(inHoaDao)).toMatchObject({ details: { missing: [{ free: 1 }] } });
+    });
+
+    it('TC-3-35 AC-US12-05 gives two people a webcam each', async () => {
+      const equipment = [need('Webcam', 1)];
+      await eachRound(async () => {
+        const meetings = await Promise.all([
+          book(input('14:00', '15:00', { equipment }), binh),
+          book(input('14:00', '15:00', { roomId: rooms.hoaSen.id, equipment }), dung),
+        ]);
+        expect(meetings.flatMap(codes).sort()).toEqual(['W1', 'W2']);
+      });
+    });
+
+    it('TC-3-36 AC-US12-05 turns nobody away while there is a webcam for each', async () => {
+      const people: { person: Person; roomId: string }[] = [];
+      for (let index = 0; index < 10; index++) {
+        const person = await signIn('ORGANIZER', `Người xin webcam ${index}`);
+        const { id } = await addRoom(owner.db, { name: `Phòng ${index}`, capacity: 8 });
+        people.push({ person, roomId: id });
+        if (index >= 2) await addDevice(owner.db, { type: 'Webcam', code: `W${index + 1}` });
+      }
+      const equipment = [need('Webcam', 1)];
+      await eachRound(async () => {
+        const meetings = await Promise.all(
+          people.map(({ person, roomId }) =>
+            book(input('14:00', '15:00', { roomId, equipment }), person),
+          ),
+        );
+        expect(new Set(meetings.flatMap(codes)).size).toBe(10);
+      });
+    });
+
+    it('TC-3-37 AC-US12-02 never takes a webcam that has gone to maintenance', async () => {
+      const body = () => input('09:00', '10:00', { equipment: [need('Webcam', 1)] });
+      const maintenance = `UPDATE equipment SET status = 'MAINTENANCE' WHERE id = $1`;
+      await eachRound(async () => {
+        await owner.db.query(`UPDATE equipment SET status = 'ACTIVE'`);
+        await addSharedMeetings();
+        const [answer, change] = await Promise.all([
+          post(body(), dung),
+          request(running.server)
+            .put(`/api/v1/equipment/${devices.w2}/status`)
+            .set('Origin', WEB)
+            .set('Cookie', an.cookie)
+            .send({ status: 'MAINTENANCE' }),
+        ]);
+        expect(change.status).toBe(200);
+        const [outcome] = outcomes([answer]);
+        expect(['BOOKED', 'EQUIPMENT_UNAVAILABLE']).toContain(outcome);
+        expect(await written()).toEqual(outcome === 'BOOKED' ? [3, 3, 2, 0] : [2, 2, 1, 0]);
+      });
+
+      await owner.db.query(`TRUNCATE meetings CASCADE`);
+      await owner.db.query(`UPDATE equipment SET status = 'ACTIVE'`);
+      await addSharedMeetings();
+      expect(await whileBookingWaits(maintenance, devices.w2, dung, body())).toMatchObject({
+        code: 'EQUIPMENT_UNAVAILABLE',
+        details: { missing: [{ free: 0 }] },
+      });
+
+      // Another one is free, so nobody is told that there is none.
+      await owner.db.query(`UPDATE equipment SET status = 'ACTIVE'`);
+      await addDevice(owner.db, { type: 'Webcam', code: 'W3' });
+      expect(codes(await whileBookingWaits(maintenance, devices.w2, dung, body()))).toEqual(['W3']);
+    });
+
+    it('TC-3-38 AC-US12-02 refuses a wrong list of equipment', async () => {
+      const wrong = (equipment: unknown) => wrongFields(input('10:00', '11:00', { equipment }));
+      expect(await wrong([need('Webcam', 0)])).toEqual(['equipment.0.count']);
+      expect(await wrong([need('Webcam', 101)])).toEqual(['equipment.0.count']);
+      expect(await wrong([need('Webcam', 1), need('Webcam', 1)])).toEqual(['equipment']);
+      expect(await wrong([{ typeId: randomUUID(), count: 1 }])).toEqual(['equipment']);
+      const many = Array.from({ length: 21 }, () => ({ typeId: randomUUID(), count: 1 }));
+      expect(await wrong(many)).toEqual(['equipment']);
+      expect(await written()).toEqual(NOTHING);
+    });
+
+    it('AC-US08-02 says that the room is taken before looking at the equipment', async () => {
+      await book(input('10:00', '11:00'));
+      expect(
+        await refused(input('10:00', '11:00', { equipment: [need('Webcam', 3)] }), dung),
+      ).toMatchObject({ code: 'ROOM_UNAVAILABLE' });
+    });
+  });
 });
