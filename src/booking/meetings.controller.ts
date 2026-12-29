@@ -1,4 +1,5 @@
-import { Body, Controller, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { z } from 'zod';
 import { SignedInUser } from '../identity/access.guard.js';
 import type { CurrentUser } from '../identity/sessions.js';
 import { Clock } from '../platform/clock.js';
@@ -7,15 +8,29 @@ import { Database } from '../platform/database/database.js';
 import { Access } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
 import { ZodPipe } from '../platform/http/zod.pipe.js';
-import { bookMeeting, Meeting, NewMeeting } from './book-meeting.js';
+import { bookMeeting, NewMeeting } from './book-meeting.js';
+import { listMeetings, Meeting, MeetingList, MeetingsQuery, readMeeting } from './meetings.js';
 
 @Controller('meetings')
+@Access('SIGNED_IN')
 export class MeetingsController {
   constructor(
     private readonly db: Database,
     private readonly config: Config,
     private readonly clock: Clock,
   ) {}
+
+  @Get()
+  @Returns(MeetingList)
+  list(@Query(new ZodPipe(MeetingsQuery)) query: MeetingsQuery, @SignedInUser() user: CurrentUser) {
+    return listMeetings(this.db, this.clock.now(), user, query);
+  }
+
+  @Get(':id')
+  @Returns(Meeting)
+  read(@Param('id', new ZodPipe(z.uuid())) id: string, @SignedInUser() user: CurrentUser) {
+    return readMeeting(this.db, this.clock.now(), user, id);
+  }
 
   @Post()
   @Access(['ORGANIZER', 'ADMIN'])

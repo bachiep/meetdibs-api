@@ -69,9 +69,12 @@ const selectRooms = (db: Queryable, viewer: Viewer) =>
     ).as('equipment'),
   ]);
 
+/** Rooms that are not retired, for `booking` to show with their meetings. */
+export const selectRoomsInUse = (db: Queryable) => selectRooms(db, { seesRetired: false });
+
 /** Rooms that take new meetings, for `booking` to narrow down and put in order. */
 export const selectOpenRooms = (db: Queryable) =>
-  selectRooms(db, { seesRetired: false }).where('r.status', '=', 'ACTIVE');
+  selectRoomsInUse(db).where('r.status', '=', 'ACTIVE');
 
 export async function listRooms(
   db: Queryable,

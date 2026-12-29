@@ -8,6 +8,7 @@ interface Meeting {
   end: string;
   expected: number;
   title?: string;
+  url?: string;
   status?: 'CONFIRMED' | 'CHECKED_IN' | 'CANCELLED';
   deviceIds?: string[];
   guests?: { id: string; response: 'PENDING' | 'ACCEPTED' | 'DECLINED' }[];
@@ -20,13 +21,13 @@ export async function addMeeting(db: Client, meeting: Meeting) {
   const times = [`${meeting.start}+07`, `${meeting.end}+07`];
   const cancelled = status === 'CANCELLED';
   const { rows } = await db.query<{ id: string }>(
-    `INSERT INTO meetings (organizer_id, title, expected_attendees, start_at, end_at,
+    `INSERT INTO meetings (organizer_id, title, expected_attendees, start_at, end_at, meeting_url,
                            status, cancel_reason_id, cancelled_by, cancelled_at)
-     SELECT $1, $2, $3, $4, $5, CASE WHEN $6 THEN 'CANCELLED' ELSE 'SCHEDULED' END,
+     SELECT $1, $2, $3, $4, $5, $7, CASE WHEN $6 THEN 'CANCELLED' ELSE 'SCHEDULED' END,
             CASE WHEN $6 THEN (SELECT id FROM cancel_reasons WHERE code = 'OTHER') END,
             CASE WHEN $6 THEN $1::uuid END, CASE WHEN $6 THEN now() END
      RETURNING id`,
-    [organizerId, title, expected, ...times, cancelled],
+    [organizerId, title, expected, ...times, cancelled, meeting.url ?? null],
   );
   const id = rows[0]!.id;
   await db.query(

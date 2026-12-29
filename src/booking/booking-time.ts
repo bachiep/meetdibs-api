@@ -4,12 +4,15 @@ import { AppError } from '../platform/errors.js';
 const MINUTE = 60_000;
 const QUARTER = 15 * MINUTE;
 const HOUR = 60 * MINUTE;
-const DAY = 24 * HOUR;
+export const DAY = 24 * HOUR;
 
 const SHORTEST = QUARTER;
-const LONGEST = 8 * HOUR;
+export const LONGEST = 8 * HOUR;
 
 export const Time = z.iso.datetime({ offset: true }).transform((text) => new Date(text));
+
+/** Midnight in Vietnam at the start of a date such as `2026-12-29`. */
+export const startOfDay = (date: string) => new Date(`${date}T00:00:00+07:00`);
 
 export interface BookingTimeProblem {
   path: 'startAt' | 'endAt';

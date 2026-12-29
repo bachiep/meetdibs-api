@@ -13,6 +13,7 @@ import {
   EquipmentAvailabilityQuery,
   findEquipment,
 } from './equipment-availability.js';
+import { readRoomSchedule, RoomSchedule, RoomScheduleQuery } from './room-schedule.js';
 
 @Controller()
 @Access('SIGNED_IN')
@@ -30,6 +31,15 @@ export class AvailabilityController {
     @SignedInUser() user: CurrentUser,
   ) {
     return findRooms(this.db, this.config.bookingDaysAhead, this.clock.now(), user, query);
+  }
+
+  @Get('rooms/schedule')
+  @Returns(RoomSchedule)
+  schedule(
+    @Query(new ZodPipe(RoomScheduleQuery)) query: RoomScheduleQuery,
+    @SignedInUser() user: CurrentUser,
+  ) {
+    return readRoomSchedule(this.db, user, query);
   }
 
   @Get('equipment/availability')
