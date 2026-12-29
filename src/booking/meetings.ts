@@ -2,7 +2,7 @@ import { z } from 'zod';
 import type { CurrentUser } from '../identity/sessions.js';
 import type { Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
-import { DAY, startOfDay } from './booking-time.js';
+import { DAY, LONGEST, startOfDay } from './booking-time.js';
 import { meetingState, MeetingState, type MeetingFacts } from './meeting-state.js';
 
 export const Meeting = z.strictObject({
@@ -142,6 +142,8 @@ export async function listMeetings(
 ): Promise<MeetingList> {
   const start = startOfDay(from);
   const end = new Date(startOfDay(to).getTime() + DAY);
+  // `meetings_duration_check` limits the length, so older meetings need not be read.
+  const earliest = new Date(start.getTime() - LONGEST);
   // Two lists instead of one OR, so that each is found through its own index.
   const held = db.selectFrom('meetings').select('id').where('organizer_id', '=', viewer.id);
   const invited = db
@@ -152,9 +154,10 @@ export async function listMeetings(
     .where(
       'm.id',
       'in',
-      held.where('start_at', '<', end).where('end_at', '>', start).union(invited),
+      held.where('start_at', '<', end).where('start_at', '>', earliest).union(invited),
     )
     .where('m.start_at', '<', end)
+    .where('m.start_at', '>', earliest)
     .where('m.end_at', '>', start)
     .orderBy('m.start_at')
     .orderBy('m.id')

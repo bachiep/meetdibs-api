@@ -7,7 +7,7 @@ const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
 const SHORTEST = QUARTER;
-const LONGEST = 8 * HOUR;
+export const LONGEST = 8 * HOUR;
 
 export const Time = z.iso.datetime({ offset: true }).transform((text) => new Date(text));
 
