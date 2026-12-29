@@ -39,6 +39,7 @@ const EXPECTED = {
   'POST equipment': ['ADMIN'],
   'PATCH equipment/:id': ['ADMIN'],
   'GET rooms/availability': 'SIGNED_IN',
+  'GET equipment/availability': 'SIGNED_IN',
   'GET rooms/:id/upcoming-bookings': ['ADMIN'],
   'PUT rooms/:id/status': ['ADMIN'],
   'GET equipment/:id/upcoming-bookings': ['ADMIN'],
