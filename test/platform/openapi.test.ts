@@ -55,6 +55,7 @@ describe('API description', () => {
       'get /api/v1/auth/me',
       'get /api/v1/equipment',
       'get /api/v1/equipment-types',
+      'get /api/v1/equipment/availability',
       'get /api/v1/equipment/{id}/upcoming-bookings',
       'get /api/v1/rooms',
       'get /api/v1/rooms/availability',

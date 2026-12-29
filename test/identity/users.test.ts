@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { insertSession } from '../../src/identity/sessions.js';
+import { Database } from '../../src/platform/database/database.js';
 import { startApp, WEB } from '../support/app.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
 
@@ -30,6 +32,12 @@ describe('US-20 users and roles', () => {
   const addSignedIn = async (person: Parameters<typeof owner.addUser>[0]) => {
     const user = await owner.addUser(person);
     return { ...user, cookie: await signIn(user.email) };
+  };
+  /** Without a password: hashing one is slow on purpose, too slow to repeat in a loop. */
+  const addAdminWithSession = async () => {
+    const { id } = await owner.addUser({ roles: ['ADMIN'], password: false });
+    const token = await insertSession(running.app.get(Database), id, new Date());
+    return { id, cookie: `session=${token}` };
   };
   const get = (path: string, cookie: string) =>
     request(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
@@ -100,8 +108,8 @@ describe('US-20 users and roles', () => {
   it('AC-US20-04 leaves one administrator when two remove each other together', async () => {
     for (let round = 0; round < 10; round++) {
       await owner.db.query('TRUNCATE users CASCADE');
-      const a = await addSignedIn({ roles: ['ADMIN'] });
-      const b = await addSignedIn({ roles: ['ADMIN'] });
+      const a = await addAdminWithSession();
+      const b = await addAdminWithSession();
       const responses = await Promise.all([
         setRoles(a.cookie, b.id, ['ORGANIZER']),
         setRoles(b.cookie, a.id, ['ORGANIZER']),

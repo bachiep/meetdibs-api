@@ -8,8 +8,13 @@ import { Access } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
 import { ZodPipe } from '../platform/http/zod.pipe.js';
 import { Availability, AvailabilityQuery, findRooms } from './availability.js';
+import {
+  EquipmentAvailability,
+  EquipmentAvailabilityQuery,
+  findEquipment,
+} from './equipment-availability.js';
 
-@Controller('rooms/availability')
+@Controller()
 @Access('SIGNED_IN')
 export class AvailabilityController {
   constructor(
@@ -18,12 +23,21 @@ export class AvailabilityController {
     private readonly clock: Clock,
   ) {}
 
-  @Get()
+  @Get('rooms/availability')
   @Returns(Availability)
   find(
     @Query(new ZodPipe(AvailabilityQuery)) query: AvailabilityQuery,
     @SignedInUser() user: CurrentUser,
   ) {
     return findRooms(this.db, this.config.bookingDaysAhead, this.clock.now(), user, query);
+  }
+
+  @Get('equipment/availability')
+  @Returns(EquipmentAvailability)
+  findEquipment(
+    @Query(new ZodPipe(EquipmentAvailabilityQuery)) query: EquipmentAvailabilityQuery,
+    @SignedInUser() user: CurrentUser,
+  ) {
+    return findEquipment(this.db, this.config.bookingDaysAhead, this.clock.now(), user, query);
   }
 }
