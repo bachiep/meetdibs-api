@@ -5,7 +5,7 @@ import { checkBookingTime } from '../../src/booking/booking-time.js';
 const at = (time: string) => new Date(`${time.replace(' ', 'T')}+07:00`);
 
 const check = (start: string, end: string, now = '2026-12-28 14:03') =>
-  checkBookingTime({ startAt: at(start), endAt: at(end), now: at(now) });
+  checkBookingTime({ startAt: at(start), endAt: at(end), now: at(now), daysAhead: 90 });
 
 const problem = (path: 'startAt' | 'endAt', reason: string) => [{ path, reason }];
 

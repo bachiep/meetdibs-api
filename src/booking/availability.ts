@@ -4,10 +4,8 @@ import { selectOpenRooms } from '../catalog/rooms.js';
 import type { CurrentUser } from '../identity/sessions.js';
 import type { Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
-import { checkBookingTime } from './booking-time.js';
+import { requireBookingTime, Time } from './booking-time.js';
 import { rankRooms, Suggestion, type Need } from './rank-rooms.js';
-
-const Time = z.iso.datetime({ offset: true }).transform((text) => new Date(text));
 
 /** `<equipment type id>:<count>`. */
 const EquipmentNeed = z
@@ -50,15 +48,13 @@ const overlaps = (startAt: Date, endAt: Date) =>
 
 export async function findRooms(
   db: Queryable,
+  daysAhead: number,
   now: Date,
   user: CurrentUser,
   query: AvailabilityQuery,
 ): Promise<Availability> {
   const { startAt, endAt, attendees, excludeMeetingId } = query;
-  const fields = checkBookingTime({ startAt, endAt, now });
-  if (fields.length > 0) {
-    throw new AppError('VALIDATION_FAILED', 'Khung giờ này không đặt được.', { fields });
-  }
+  requireBookingTime({ startAt, endAt, now, daysAhead });
   if (excludeMeetingId) await requireOwnMeeting(db, user, excludeMeetingId);
 
   const needs = await countFreeDevices(db, query);

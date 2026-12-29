@@ -67,6 +67,7 @@ describe('API description', () => {
       'post /api/v1/auth/logout',
       'post /api/v1/auth/logout-all',
       'post /api/v1/equipment',
+      'post /api/v1/meetings',
       'post /api/v1/rooms',
       'put /api/v1/equipment/{id}/room',
       'put /api/v1/equipment/{id}/status',

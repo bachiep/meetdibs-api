@@ -135,7 +135,7 @@ it('TC-2-57 TR-17 finds both overlaps through an index', async () => {
     dialect: new PostgresDialect({ pool }),
     log: ({ query }) => void queries.push(query),
   });
-  await findRooms(db as Queryable, NOW, {} as CurrentUser, AvailabilityQuery.parse(search(12)));
+  await findRooms(db as Queryable, 90, NOW, {} as CurrentUser, AvailabilityQuery.parse(search(12)));
   const plans: string[] = [];
   for (const { sql, parameters } of queries) {
     const plan = await pool.query<{ 'QUERY PLAN': string }>(`EXPLAIN (ANALYZE, BUFFERS) ${sql}`, [

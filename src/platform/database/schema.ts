@@ -93,6 +93,7 @@ export interface Meetings {
   end_at: Timestamp;
   expected_attendees: number;
   id: Generated<string>;
+  meeting_url: string | null;
   organizer_id: string;
   request_hash: string | null;
   request_key: string | null;

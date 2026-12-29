@@ -1,5 +1,9 @@
+import { Kysely, PostgresDialect } from 'kysely';
+import { randomUUID } from 'node:crypto';
 import { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { bookMeeting, type Meeting } from '../../src/booking/book-meeting.js';
+import type { DB } from '../../src/platform/database/schema.js';
 import { book, type BookingRequest, type BookingResult } from '../support/booking.js';
 import { asAdmin, createTestDatabase } from '../support/database.js';
 
@@ -9,30 +13,47 @@ const GATE = 7;
 
 const id = (kind: number, index: number) =>
   `00000000-0000-7000-8000-${kind.toString(16).padStart(4, '0')}${index.toString(16).padStart(8, '0')}`;
-const USER = id(1, 0);
+const person = (index: number) => id(1, index);
+const USER = person(0);
 const room = (index: number) => id(2, index);
 const PROJECTOR = id(3, 0);
 const MICROPHONE = id(3, 1);
 
-const ROOM_TAKEN = { ok: false, code: '23P01', rule: 'room_bookings_no_overlap' };
+const ROOM_TAKEN = { code: 'ROOM_UNAVAILABLE', details: { reason: 'BOOKED' } };
+
+/** Lets the service use one session, as if its pool held only that one. */
+const databaseOn = (client: Client) =>
+  new Kysely<DB>({
+    dialect: new PostgresDialect({
+      pool: {
+        options: {},
+        connect: () => Promise.resolve(Object.assign(client, { release: () => undefined })),
+        end: () => Promise.resolve(),
+      },
+    }),
+  });
 
 describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 }, () => {
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
   let owner: Client;
   let sessions: Client[];
+  let holder: Client;
 
   beforeAll(async () => {
     database = await createTestDatabase();
     // Finds deadlocks after 20 ms instead of 1 s. Same outcome, only the waiting is shorter.
     await asAdmin(`ALTER DATABASE ${database.name} SET deadlock_timeout = '20ms'`);
     owner = new Client({ connectionString: database.url('meetdibs_owner') });
+    holder = new Client({ connectionString: database.url('meetdibs_app') });
     sessions = Array.from(
       { length: SESSIONS },
       () => new Client({ connectionString: database.url('meetdibs_app') }),
     );
-    await Promise.all([owner, ...sessions].map((client) => client.connect()));
+    await Promise.all([owner, holder, ...sessions].map((client) => client.connect()));
     await owner.query(
-      `INSERT INTO users (id, email, full_name, status) VALUES ('${USER}', 'an@example.test', 'An', 'ACTIVE')`,
+      `INSERT INTO users (id, email, full_name, status)
+       SELECT i::uuid, i || '@example.test', 'An', 'ACTIVE' FROM unnest($1::text[]) AS i`,
+      [Array.from({ length: SESSIONS }, (_, index) => person(index))],
     );
     await owner.query(
       `INSERT INTO rooms (id, name, capacity) SELECT i::uuid, 'Room ' || n, 8 FROM unnest($1::text[]) WITH ORDINALITY AS r(i, n)`,
@@ -48,7 +69,7 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
   }, 30_000);
 
   afterAll(async () => {
-    await Promise.all([owner, ...sessions].map((client) => client.end()));
+    await Promise.all([owner, holder, ...sessions].map((client) => client.end()));
     await database.drop();
   });
 
@@ -95,6 +116,58 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
       book(sessions[index]!, { organizer: USER, gate, ...requests[index]! }),
     );
 
+  /** Calls the real service, holding every room until all the calls are waiting for a lock. */
+  async function bookForReal(requests: { by: string; room: string; key?: string }[]) {
+    await holder.query('BEGIN');
+    await holder.query('SELECT id FROM rooms ORDER BY id FOR NO KEY UPDATE');
+    const running = Promise.allSettled(
+      requests.map(({ by, room: roomId, key = randomUUID() }, index) =>
+        bookMeeting(
+          databaseOn(sessions[index]!),
+          { bookingDaysAhead: 90, bookingMaxUpcoming: 30 },
+          new Date('2027-02-28T09:00:00+07:00'),
+          { id: by, email: '', fullName: 'An', roles: ['ORGANIZER'] },
+          {
+            requestKey: key,
+            roomId,
+            title: 'Test',
+            description: null,
+            startAt: new Date('2027-03-01T09:00:00+07:00'),
+            endAt: new Date('2027-03-01T10:00:00+07:00'),
+            expectedAttendees: 4,
+            meetingUrl: null,
+          },
+        ),
+      ),
+    );
+    try {
+      await expect
+        .poll(
+          async () => {
+            const { rows } = await owner.query<{ waiting: number }>(
+              `SELECT count(DISTINCT l.pid)::int AS waiting FROM pg_locks l
+               JOIN pg_stat_activity a ON a.pid = l.pid
+               WHERE NOT l.granted AND a.datname = current_database()`,
+            );
+            return rows[0]?.waiting;
+          },
+          { interval: 5, timeout: 10_000 },
+        )
+        .toBe(requests.length);
+    } finally {
+      await holder.query('COMMIT');
+    }
+    const results = await running;
+    return {
+      booked: results.flatMap((result): Meeting[] =>
+        result.status === 'fulfilled' ? [result.value] : [],
+      ),
+      refused: results.flatMap((result): unknown[] =>
+        result.status === 'rejected' ? [result.reason] : [],
+      ),
+    };
+  }
+
   const count = async (table: string) => {
     const { rows } = await owner.query<{ total: number }>(
       `SELECT count(*)::int AS total FROM ${table}`,
@@ -136,20 +209,21 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
 
   it('C2 locking the room first removes deadlocks', async () => {
     await everyRound(async () => {
-      const results = await bookTogether(
-        Array.from({ length: SESSIONS }, () => ({ room: room(0) })),
+      const { booked, refused } = await bookForReal(
+        sessions.map((_, index) => ({ by: person(index), room: room(0) })),
       );
-      const failed = failures(results);
-      expect(failed).toHaveLength(SESSIONS - 1);
-      for (const failure of failed) expect(failure).toMatchObject(ROOM_TAKEN);
+      expect(booked).toHaveLength(1);
+      for (const error of refused) expect(error).toMatchObject(ROOM_TAKEN);
       expect(await count('meetings')).toBe(1);
     });
   });
 
   it('C3 different rooms do not block each other', async () => {
     await everyRound(async () => {
-      const results = await bookTogether(sessions.map((_, index) => ({ room: room(index) })));
-      expect(failures(results)).toEqual([]);
+      const { refused } = await bookForReal(
+        sessions.map((_, index) => ({ by: person(index), room: room(index) })),
+      );
+      expect(refused).toEqual([]);
     });
   });
 
@@ -204,12 +278,10 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
 
   it('C7 the same request sent twice makes one meeting and both succeed', async () => {
     await everyRound(async () => {
-      const results = await bookTogether([
-        { room: room(0), requestKey: 'k1' },
-        { room: room(0), requestKey: 'k1' },
-      ]);
-      expect(failures(results)).toEqual([]);
-      expect(new Set(results.map((result) => result.ok && result.meeting)).size).toBe(1);
+      const request = { by: USER, room: room(0), key: randomUUID() };
+      const { booked } = await bookForReal([request, request]);
+      expect(booked).toHaveLength(2);
+      expect(booked[0]).toEqual(booked[1]);
       expect(await count('meetings')).toBe(1);
     });
   });
