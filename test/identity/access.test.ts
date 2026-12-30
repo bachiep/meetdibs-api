@@ -1,9 +1,8 @@
 import { Controller, Get, RequestMethod, type Type } from '@nestjs/common';
 import { MetadataScanner, ModulesContainer } from '@nestjs/core';
-import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ACCESS, Access } from '../../src/platform/http/access.js';
-import { startApp, WEB } from '../support/app.js';
+import { api, startApp, WEB } from '../support/app.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
 
 @Controller('probe')
@@ -26,7 +25,8 @@ const EXPECTED = {
   'GET health/ready': 'PUBLIC',
   'POST auth/login': 'PUBLIC',
   'POST auth/logout': 'PUBLIC',
-  'POST auth/logout-all': 'SIGNED_IN',
+  'POST auth/logout-all': 'ACCOUNT',
+  'GET me/companies': 'ACCOUNT',
   'GET auth/me': 'SIGNED_IN',
   'GET users': ['ADMIN'],
   'PUT users/:id/roles': ['ADMIN'],
@@ -69,7 +69,7 @@ describe('US-20 who may call what', () => {
 
   const signInAs = async (...roles: Role[]) => {
     const { email } = await owner.addUser({ roles });
-    const response = await request(running.server)
+    const response = await api(running.server)
       .post('/api/v1/auth/login')
       .set('Origin', WEB)
       .send({ email, password: PASSWORD })
@@ -77,7 +77,7 @@ describe('US-20 who may call what', () => {
     return response.get('Set-Cookie')![0]!.split(';')[0]!;
   };
   const get = async (path: string, cookie = '') =>
-    (await request(running.server).get(`/api/v1/${path}`).set('Cookie', cookie)).status;
+    (await api(running.server).get(`/api/v1/${path}`).set('Cookie', cookie)).status;
 
   it('lists every endpoint with its declared access', () => {
     const found: Record<string, unknown> = {};

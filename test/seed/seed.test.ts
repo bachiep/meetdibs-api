@@ -1,25 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Client } from 'pg';
 import { verifyPassword } from '../../src/identity/password.js';
+import { PooledCompanyDatabases } from '../../src/platform/database/company-databases.js';
 import { openDatabase, type Database } from '../../src/platform/database/database.js';
 import { seed, SEED_PASSWORD } from '../../src/seed/seed.js';
-import { createTestDatabase } from '../support/database.js';
+import { createTestDatabase, EMPTY } from '../support/database.js';
 
 const MONDAY_MORNING = new Date('2027-01-04T09:15:00+07:00');
 
 describe('TK-09 sample data', () => {
   let database: Awaited<ReturnType<typeof createTestDatabase>>;
-  let db: Database;
+  let db: { platform: Database; companies: PooledCompanyDatabases };
   let reader: Client;
   beforeEach(async () => {
-    database = await createTestDatabase();
-    db = openDatabase(database.url('meetdibs_app'));
+    database = await createTestDatabase(EMPTY);
+    db = {
+      platform: openDatabase(database.url('meetdibs_platform')),
+      companies: new PooledCompanyDatabases(database.url('meetdibs_app')),
+    };
     reader = new Client({ connectionString: database.url('meetdibs_owner') });
     await reader.connect();
   });
   afterEach(async () => {
     await reader.end();
-    await db.destroy();
+    await Promise.all([db.platform.destroy(), db.companies.destroy()]);
     await database.drop();
   });
 
@@ -49,21 +53,52 @@ describe('TK-09 sample data', () => {
     expect(await totals()).toEqual(first);
   });
 
-  it('TC-2-24 finds the kinds of equipment and the cancel reasons already there', async () => {
+  it('TC-2-24 gives each company its kinds of equipment and shares the cancel reasons', async () => {
     const lists = async () => [await count('equipment_types'), await count('cancel_reasons')];
-    expect(await lists()).toEqual([5, 5]);
+    expect(await lists()).toEqual([0, 5]);
     await seed(db, MONDAY_MORNING, 'development');
     await seed(db, MONDAY_MORNING, 'development');
-    expect(await lists()).toEqual([5, 5]);
+    expect(await lists()).toEqual([10, 5]);
+  });
+
+  it('KT-19 makes two companies that share a room name and one person', async () => {
+    await seed(db, MONDAY_MORNING, 'development');
+    const { rows } = await reader.query<Record<string, unknown>>(
+      `SELECT c.name, o.email AS owner,
+              (SELECT count(*)::int FROM rooms r WHERE r.company_id = c.id AND r.name = 'Hoa Sen') AS sen,
+              (SELECT string_agg(r.code, ',') FROM users u JOIN accounts a ON a.id = u.account_id
+                 JOIN user_roles ur ON ur.user_id = u.id JOIN roles r ON r.id = ur.role_id
+               WHERE u.company_id = c.id AND a.email = 'nv02@meetdibs.test') AS shared
+       FROM companies c JOIN users o ON o.id = c.owner_id ORDER BY c.name`,
+    );
+    expect(rows).toEqual([
+      { name: 'Bến Xanh', owner: 'admin@benxanh.test', sen: 1, shared: 'PARTICIPANT' },
+      { name: 'Sao Mai', owner: 'admin@meetdibs.test', sen: 1, shared: 'ORGANIZER' },
+    ]);
+  });
+
+  it('finishes a company that was interrupted', async () => {
+    await seed(db, MONDAY_MORNING, 'development');
+    const complete = await totals();
+    await reader.query('TRUNCATE rooms, equipment, meetings CASCADE');
+    await reader.query(
+      `TRUNCATE user_roles; DELETE FROM users WHERE NOT EXISTS (SELECT 1 FROM companies c WHERE c.owner_id = users.id);
+       UPDATE users SET department_id = NULL WHERE department_id IS NOT NULL;
+       DELETE FROM departments`,
+    );
+    await reader.query(`INSERT INTO user_roles (company_id, user_id, role_id)
+      SELECT c.id, c.owner_id, r.id FROM companies c, roles r WHERE r.code = 'ADMIN'`);
+    expect(await seed(db, MONDAY_MORNING, 'development')).toBe('CREATED');
+    expect(await totals()).toEqual(complete);
   });
 
   it('AC-US14-07 numbers every kind of equipment on its own', async () => {
     await seed(db, MONDAY_MORNING, 'development');
     const { rows } = await reader.query<{ code: string; assets: string[] }>(
       `SELECT t.code, array_agg(e.asset_code ORDER BY e.asset_code) AS assets
-       FROM equipment_types t JOIN equipment e ON e.equipment_type_id = t.id GROUP BY t.code`,
+       FROM equipment_types t JOIN equipment e ON e.equipment_type_id = t.id GROUP BY t.id`,
     );
-    expect(rows).toHaveLength(5);
+    expect(rows).toHaveLength(10);
     for (const { code, assets } of rows) {
       expect(assets).toEqual(assets.map((_, i) => `${code}-${String(i + 1).padStart(3, '0')}`));
     }
@@ -79,7 +114,7 @@ describe('TK-09 sample data', () => {
     expect(await count(`users WHERE email NOT LIKE '%.test'`)).toBe(0);
     const { rows } = await reader.query<{ password_hash: string }>(
       `SELECT c.password_hash FROM users u
-       JOIN user_credentials c ON c.user_id = u.id
+       JOIN user_credentials c ON c.account_id = u.account_id
        JOIN user_roles ur ON ur.user_id = u.id
        JOIN roles r ON r.id = ur.role_id
        WHERE u.email = 'admin@meetdibs.test' AND u.status = 'ACTIVE' AND r.code = 'ADMIN'`,

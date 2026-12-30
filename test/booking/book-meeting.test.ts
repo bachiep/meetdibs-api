@@ -1,10 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Meeting } from '../../src/booking/meetings.js';
 import { insertSession } from '../../src/identity/sessions.js';
-import { Database } from '../../src/platform/database/database.js';
-import { startApp, WEB } from '../support/app.js';
+import { PlatformDatabase } from '../../src/platform/database/platform-database.js';
+import { api, startApp, WEB } from '../support/app.js';
 import { addMeeting } from '../support/meetings.js';
 import { connectOwner, type Role } from '../support/people.js';
 import { addDevice, addRoom, addSharedRooms } from '../support/rooms.js';
@@ -38,8 +37,8 @@ describe('booking a meeting', () => {
     `${time.includes(' ') ? time.replace(' ', 'T') : `2026-12-29T${time}`}:00+07:00`;
 
   const signIn = async (role: Role, fullName: string): Promise<Person> => {
-    const { id } = await owner.addUser({ roles: [role], fullName, password: false });
-    const token = await insertSession(running.app.get(Database), id, now);
+    const { id, accountId } = await owner.addUser({ roles: [role], fullName, password: false });
+    const token = await insertSession(running.app.get(PlatformDatabase), accountId, now);
     return { id, cookie: `session=${token}` };
   };
 
@@ -55,7 +54,7 @@ describe('booking a meeting', () => {
   const typeOf = (type: string) => ({ typeId: typeIds.get(type)!, type });
   const need = (type: string, count: number) => ({ typeId: typeIds.get(type)!, count });
   const post = (body: object, person?: Person) =>
-    request(running.server)
+    api(running.server)
       .post('/api/v1/meetings')
       .set('Origin', WEB)
       .set('Cookie', person?.cookie ?? '')
@@ -231,7 +230,7 @@ describe('booking a meeting', () => {
       version: 1,
       myResponse: null,
     });
-    const free = await request(running.server)
+    const free = await api(running.server)
       .get('/api/v1/rooms/availability')
       .query({ startAt: at('10:00'), endAt: at('11:00'), attendees: 5 })
       .set('Cookie', dung.cookie)
@@ -410,7 +409,7 @@ describe('booking a meeting', () => {
         leaving.id,
         leaving,
       ),
-    ).toMatchObject({ code: 'UNAUTHENTICATED' });
+    ).toMatchObject({ code: 'COMPANY_UNAVAILABLE', details: { reason: 'PERSON_LOCKED' } });
     const room = rooms.hoaLan.id;
     expect(
       await whileBookingWaits('UPDATE rooms SET capacity = 4 WHERE id = $1', room, binh),
@@ -463,11 +462,11 @@ describe('booking a meeting', () => {
     });
     const people = await connectOwner(strict.database.url('meetdibs_owner'));
     try {
-      const { id } = await people.addUser({ roles: ['ORGANIZER'], password: false });
+      const { accountId } = await people.addUser({ roles: ['ORGANIZER'], password: false });
       const { hoaLan } = await addSharedRooms(people.db);
-      const token = await insertSession(strict.app.get(Database), id, now);
+      const token = await insertSession(strict.app.get(PlatformDatabase), accountId, now);
       const send = (start: string, end: string) =>
-        request(strict.server)
+        api(strict.server)
           .post('/api/v1/meetings')
           .set('Origin', WEB)
           .set('Cookie', `session=${token}`)
@@ -534,7 +533,7 @@ describe('booking a meeting', () => {
           ),
         ).toMatchObject({ code: 'EQUIPMENT_UNAVAILABLE', details: { missing: [{ free: 0 }] } });
       }
-      const free = await request(running.server)
+      const free = await api(running.server)
         .get('/api/v1/rooms/availability')
         .query({
           startAt: at('11:00'),
@@ -633,7 +632,7 @@ describe('booking a meeting', () => {
         await addSharedMeetings();
         const [answer, change] = await Promise.all([
           post(body(), dung),
-          request(running.server)
+          api(running.server)
             .put(`/api/v1/equipment/${devices.w2}/status`)
             .set('Origin', WEB)
             .set('Cookie', an.cookie)

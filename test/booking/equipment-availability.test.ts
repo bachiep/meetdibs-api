@@ -1,9 +1,8 @@
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { EquipmentAvailability } from '../../src/booking/equipment-availability.js';
 import { insertSession } from '../../src/identity/sessions.js';
-import { Database } from '../../src/platform/database/database.js';
-import { startApp } from '../support/app.js';
+import { PlatformDatabase } from '../../src/platform/database/platform-database.js';
+import { api, startApp } from '../support/app.js';
 import { addMeeting } from '../support/meetings.js';
 import { connectOwner, type Role } from '../support/people.js';
 import { addDevice, addSharedRooms } from '../support/rooms.js';
@@ -17,13 +16,17 @@ describe('US-13 which devices are free', () => {
   let chi: string;
 
   const signIn = async (role: Role, fullName: string) => {
-    const { id, email } = await owner.addUser({ roles: [role], fullName, password: false });
-    const token = await insertSession(running.app.get(Database), id, now);
+    const { id, accountId, email } = await owner.addUser({
+      roles: [role],
+      fullName,
+      password: false,
+    });
+    const token = await insertSession(running.app.get(PlatformDatabase), accountId, now);
     return { id, email, cookie: `session=${token}` };
   };
   /** Times are Vietnam time on D, 29/12/2026. */
   const ask = (start: string, end: string, cookie: string) =>
-    request(running.server)
+    api(running.server)
       .get('/api/v1/equipment/availability')
       .query({ startAt: `2026-12-29T${start}:00+07:00`, endAt: `2026-12-29T${end}:00+07:00` })
       .set('Cookie', cookie);

@@ -1,11 +1,12 @@
 import { Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { Clock } from '../platform/clock.js';
-import { Database } from '../platform/database/database.js';
+import { PlatformDatabase } from '../platform/database/platform-database.js';
 import { AppError } from '../platform/errors.js';
 import { AttemptLimiter } from './attempt-limiter.js';
+import { listMyCompanies, type MyCompanies } from './companies.js';
 import { UNUSABLE_HASH, verifyPassword } from './password.js';
-import { findSessionUser, insertSession, type CurrentUser } from './sessions.js';
+import { insertSession } from './sessions.js';
 
 const MAX_FAILURES_IN_A_ROW = 100;
 
@@ -21,15 +22,16 @@ export class AuthService {
   });
 
   constructor(
-    private readonly db: Database,
+    private readonly platform: PlatformDatabase,
     private readonly clock: Clock,
   ) {}
 
+  /** Lets in everyone who knows the password; what they may open is decided company by company. */
   async login(
     email: string,
     password: string,
     address: string,
-  ): Promise<{ token: string; user: CurrentUser }> {
+  ): Promise<{ token: string; companies: MyCompanies }> {
     const now = this.clock.now();
     const key = `${address} ${email}`;
     // Counted before the check, so that guesses sent together are all counted.
@@ -40,19 +42,19 @@ export class AuthService {
       });
     }
 
-    const account = await this.db
-      .selectFrom('users as u')
-      .innerJoin('user_credentials as c', 'c.user_id', 'u.id')
-      .select(['u.id', 'c.password_hash'])
-      .where(sql`lower(u.email)`, '=', email)
+    const account = await this.platform
+      .selectFrom('accounts as a')
+      .innerJoin('user_credentials as c', 'c.account_id', 'a.id')
+      .select(['a.id', 'c.password_hash'])
+      .where(sql`lower(a.email)`, '=', email)
       .executeTakeFirst();
     const matches = await verifyPassword(password, account?.password_hash ?? UNUSABLE_HASH);
     if (!account) throw refused();
     if (!matches) {
-      await this.db
+      await this.platform
         .updateTable('user_credentials')
         .set({ failed_attempts: sql`failed_attempts + 1` })
-        .where('user_id', '=', account.id)
+        .where('account_id', '=', account.id)
         .execute();
       throw refused();
     }
@@ -62,30 +64,18 @@ export class AuthService {
     return signedIn;
   }
 
-  private startSession(userId: string, passwordHash: string, now: Date) {
-    return this.db.transaction().execute(async (trx) => {
-      // Waits for a change of status in progress; whoever locks the account then deletes sessions.
-      const active = await trx
-        .selectFrom('users')
-        .select('id')
-        .where('id', '=', userId)
-        .where('status', '=', 'ACTIVE')
-        .forShare()
-        .executeTakeFirst();
-      if (!active) throw refused();
+  private startSession(accountId: string, passwordHash: string, now: Date) {
+    return this.platform.transaction().execute(async (trx) => {
       const credentials = await trx
         .updateTable('user_credentials')
         .set({ failed_attempts: 0 })
-        .where('user_id', '=', userId)
+        .where('account_id', '=', accountId)
         .where('password_hash', '=', passwordHash) // not changed since it was checked
         .where('failed_attempts', '<', MAX_FAILURES_IN_A_ROW)
         .executeTakeFirstOrThrow();
       if (credentials.numUpdatedRows === 0n) throw refused();
-
-      const token = await insertSession(trx, userId, now);
-      const user = await findSessionUser(trx, token, now);
-      if (!user) throw refused();
-      return { token, user };
+      const token = await insertSession(trx, accountId, now);
+      return { token, companies: await listMyCompanies(trx, accountId) };
     });
   }
 }

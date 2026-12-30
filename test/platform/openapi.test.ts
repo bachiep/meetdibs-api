@@ -1,14 +1,14 @@
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { readFileSync } from 'node:fs';
-import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { MyCompanies } from '../../src/identity/companies.js';
 import { CurrentUser } from '../../src/identity/sessions.js';
 import { UserList } from '../../src/identity/users.js';
 import { Access } from '../../src/platform/http/access.js';
 import { ApiError, describeApi, Returns } from '../../src/platform/http/openapi.js';
 import { ZodPipe } from '../../src/platform/http/zod.pipe.js';
-import { startApp, WEB } from '../support/app.js';
+import { api, startApp, WEB } from '../support/app.js';
 import { connectOwner, PASSWORD } from '../support/people.js';
 
 const Input = z.strictObject({ name: z.string().max(5) });
@@ -58,6 +58,7 @@ describe('API description', () => {
       'get /api/v1/equipment/availability',
       'get /api/v1/equipment/{id}/upcoming-bookings',
       'get /api/v1/house-rules',
+      'get /api/v1/me/companies',
       'get /api/v1/meetings',
       'get /api/v1/meetings/{id}',
       'get /api/v1/rooms',
@@ -80,6 +81,21 @@ describe('API description', () => {
       'put /api/v1/house-rules',
       'put /api/v1/rooms/{id}/status',
       'put /api/v1/users/{id}/roles',
+    ]);
+  });
+
+  it('asks for the company wherever the work is done inside one', () => {
+    const { paths } = describeApi(running.app);
+    const without = Object.entries(paths).flatMap(([path, methods]) =>
+      Object.entries(methods)
+        .filter(([, endpoint]) => !JSON.stringify(endpoint.parameters ?? []).includes('Company-Id'))
+        .map(([method]) => `${method} ${path}`),
+    );
+    expect(without.sort()).toEqual([
+      'get /api/v1/me/companies',
+      'post /api/v1/auth/login',
+      'post /api/v1/auth/logout',
+      'post /api/v1/auth/logout-all',
     ]);
   });
 
@@ -124,14 +140,15 @@ describe('API description', () => {
     const owner = await connectOwner(running.database.url('meetdibs_owner'));
     try {
       const { email } = await owner.addUser({ roles: ['ADMIN'] });
-      const login = await request(running.server)
+      const login = await api(running.server)
         .post('/api/v1/auth/login')
         .set('Origin', WEB)
         .send({ email, password: PASSWORD });
       const cookie = login.get('Set-Cookie')![0]!.split(';')[0]!;
       const get = (path: string) =>
-        request(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
-      CurrentUser.parse(login.body);
+        api(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
+      MyCompanies.parse(login.body);
+      MyCompanies.parse((await get('me/companies')).body);
       CurrentUser.parse((await get('auth/me')).body);
       UserList.parse((await get('users')).body);
       ApiError.parse((await get('nothing')).body);

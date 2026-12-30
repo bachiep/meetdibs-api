@@ -1,17 +1,12 @@
-import { sql } from 'kysely';
+import { sql, type Transaction } from 'kysely';
 import { randomUUID } from 'node:crypto';
+import { createCompany } from '../catalog/create-company.js';
 import { hashPassword } from '../identity/password.js';
 import { grantRoles } from '../identity/roles.js';
+import type { CompanyDatabases } from '../platform/database/company-databases.js';
 import type { Database } from '../platform/database/database.js';
-import {
-  DEPARTMENTS,
-  FIXED_EQUIPMENT,
-  GUIDES,
-  MOBILE_EQUIPMENT,
-  PEOPLE,
-  ROOMS,
-  TITLES,
-} from './sample.js';
+import type { DB } from '../platform/database/schema.js';
+import { COMPANIES, GUIDES, TITLES } from './sample.js';
 
 /** Shared by every sample account. Harmless because sample data is refused in production. */
 export const SEED_PASSWORD = 'meetdibs sample data';
@@ -39,9 +34,14 @@ function sampleDays(now: Date): string[] {
     .map(({ date }) => date.toISOString().slice(0, 10));
 }
 
+interface Databases {
+  platform: Database;
+  companies: CompanyDatabases;
+}
+
 /** Adds sample data to an empty system. Does nothing when it is already there. */
 export async function seed(
-  db: Database,
+  { platform, companies }: Databases,
   now: Date,
   nodeEnv: string | undefined,
 ): Promise<'CREATED' | 'EXISTS'> {
@@ -49,44 +49,120 @@ export async function seed(
     throw new Error('Sample data is only for NODE_ENV=development or test');
   }
   const passwordHash = await hashPassword(SEED_PASSWORD);
+  const made = await platform.transaction().execute((trx) => addCompanies(trx, passwordHash));
+  // Each company on its own connection, like the app. One that was interrupted is filled next time.
+  const filled = [];
+  for (const { id, sample, accountIds } of made) {
+    filled.push(await fillCompany(companies.open(id), sample, accountIds, now));
+  }
+  return filled.includes(true) ? 'CREATED' : 'EXISTS';
+}
 
+type SampleCompany = (typeof COMPANIES)[number];
+
+/** Accounts, passwords and both companies with their owners; finds them when they are there. */
+async function addCompanies(trx: Transaction<DB>, passwordHash: string) {
+  await sql`SELECT pg_advisory_xact_lock(hashtext('meetdibs:seed'))`.execute(trx);
+  const people = COMPANIES.flatMap((company) => company.people);
+  const emails = [...new Set(people.map(({ email }) => email))];
+  const readAccounts = async () =>
+    new Map(
+      (
+        await trx
+          .selectFrom('accounts')
+          .select(['email', 'id'])
+          .where('email', 'in', emails)
+          .execute()
+      ).map(({ email, id }) => [email, id]),
+    );
+
+  let accountIds = await readAccounts();
+  if (accountIds.size === 0) {
+    await trx
+      .insertInto('accounts')
+      .values(emails.map((email) => ({ email })))
+      .execute();
+    accountIds = await readAccounts();
+    const withPassword = new Set(
+      people.filter(({ status }) => status !== 'PENDING').map(({ email }) => email),
+    );
+    await trx
+      .insertInto('user_credentials')
+      .values(
+        [...withPassword].map((email) => ({
+          account_id: accountIds.get(email)!,
+          password_hash: passwordHash,
+        })),
+      )
+      .execute();
+    for (const {
+      name,
+      people: [owner],
+    } of COMPANIES) {
+      const { email, fullName } = owner;
+      await createCompany(trx, {
+        name,
+        owner: { accountId: accountIds.get(email)!, email, fullName },
+      });
+    }
+  }
+  const found = [];
+  for (const sample of COMPANIES) {
+    const { id } = await trx
+      .selectFrom('companies as c')
+      .innerJoin('users as u', 'u.id', 'c.owner_id')
+      .select('c.id')
+      .where('u.account_id', '=', accountIds.get(sample.people[0].email)!)
+      .executeTakeFirstOrThrow();
+    found.push({ id, sample, accountIds });
+  }
+  return found;
+}
+
+/** Returns false when the company already has its sample data. */
+function fillCompany(
+  db: Database,
+  sample: SampleCompany,
+  accountIds: Map<string, string>,
+  now: Date,
+): Promise<boolean> {
   return db.transaction().execute(async (trx) => {
-    await sql`SELECT pg_advisory_xact_lock(hashtext('meetdibs:seed'))`.execute(trx);
-    const existing = await trx
-      .selectFrom('users')
-      .select('id')
-      .where(sql`lower(email)`, '=', PEOPLE[0].email)
-      .executeTakeFirst();
-    if (existing) return 'EXISTS';
+    const { owner_id: ownerId } = await trx
+      .selectFrom('companies')
+      .select('owner_id')
+      .forNoKeyUpdate()
+      .executeTakeFirstOrThrow();
+    if (await trx.selectFrom('rooms').select('id').limit(1).executeTakeFirst()) return false;
 
-    const departments = DEPARTMENTS.map((name) => ({ id: randomUUID(), name }));
+    const departments = sample.departments.map((name) => ({ id: randomUUID(), name }));
     await trx.insertInto('departments').values(departments).execute();
+    await trx
+      .updateTable('users')
+      .set({ department_id: departments[0]!.id })
+      .where('id', '=', ownerId)
+      .execute();
 
-    const people = PEOPLE.map((person) => ({ id: randomUUID(), ...person }));
+    const people = sample.people.map((person, i) => ({
+      id: i === 0 ? ownerId : randomUUID(),
+      ...person,
+    }));
     await trx
       .insertInto('users')
       .values(
-        people.map(({ id, email, fullName, status }, i) => ({
+        people.slice(1).map(({ id, email, fullName, status }, i) => ({
           id,
+          account_id: accountIds.get(email)!,
           email,
           full_name: fullName,
-          department_id: at(departments, i).id,
+          department_id: at(departments, i + 1).id,
           status,
           deactivated_at: status === 'INACTIVE' ? now : null,
         })),
       )
       .execute();
-    await trx
-      .insertInto('user_credentials')
-      .values(
-        people
-          .filter(({ status }) => status !== 'PENDING')
-          .map(({ id }) => ({ user_id: id, password_hash: passwordHash })),
-      )
-      .execute();
-    for (const { id, roles } of people) await grantRoles(trx, id, roles, null);
+    for (const { id, roles } of people.slice(1)) await grantRoles(trx, id, roles, null);
 
-    const rooms = ROOMS.map((room) => ({ id: randomUUID(), ...room }));
+    const rooms = sample.rooms.map((room) => ({ id: randomUUID(), ...room }));
     await trx.insertInto('rooms').values(rooms).execute();
 
     const types = await trx.selectFrom('equipment_types').select(['id', 'name', 'code']).execute();
@@ -105,12 +181,12 @@ export async function seed(
         serial_number: `MAU-${code}-${digits}`,
       };
     };
-    const fixed = FIXED_EQUIPMENT.map(({ type, room }) => ({
+    const fixed = sample.fixedEquipment.map(({ type, room }) => ({
       ...device(type),
       fixed_room_id: rooms.find(({ name }) => name === room)!.id,
       name: `${type} phòng ${room}`,
     }));
-    const mobile = MOBILE_EQUIPMENT.map((type, i) => ({
+    const mobile = sample.mobileEquipment.map((type, i) => ({
       ...device(type),
       fixed_room_id: null,
       name: `${type} di động ${i + 1}`,
@@ -133,8 +209,8 @@ export async function seed(
     const meetings = sampleDays(now)
       .flatMap((day) => SLOTS.map(([time, minutes]) => ({ day, time, minutes })))
       .map(({ day, time, minutes }, i) => {
-        // Four in a row share a day, and every list below has more than four entries,
-        // so no room, person or device is used twice on the same day.
+        // Four in a row share a day, and every company has more than four open rooms and movable
+        // devices, so neither is used twice on the same day.
         const start = new Date(`${day}T${time}:00${VIETNAM}`);
         const end = later(start, minutes);
         const organizer = at(organizers, i);
@@ -240,6 +316,6 @@ export async function seed(
           })),
       )
       .execute();
-    return 'CREATED';
+    return true;
   });
 }

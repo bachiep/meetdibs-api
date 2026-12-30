@@ -1,4 +1,4 @@
-import { Kysely, PostgresDialect, sql } from 'kysely';
+import { CompiledQuery, Kysely, PostgresDialect, sql } from 'kysely';
 import { Migrator, type Migration } from 'kysely/migration';
 import { readdir, readFile } from 'node:fs/promises';
 import { Pool } from 'pg';
@@ -20,10 +20,29 @@ async function readMigrations() {
   return migrations;
 }
 
-/** Upgrade tests pin an intermediate version. The CLI always applies every pending migration. */
-export async function migrate(connectionString: string, target?: string): Promise<string[]> {
+interface Options {
+  /** Upgrade tests pin an intermediate version. The CLI always applies every pending migration. */
+  target?: string;
+  /** Who owns the company that `0009` makes of an installation already in use. */
+  firstOwnerEmail?: string | undefined;
+}
+
+export async function migrate(
+  connectionString: string,
+  { target, firstOwnerEmail = '' }: Options = {},
+): Promise<string[]> {
   const db = new Kysely<unknown>({
-    dialect: new PostgresDialect({ pool: new Pool({ connectionString, max: 1 }) }),
+    dialect: new PostgresDialect({
+      pool: new Pool({ connectionString, max: 1 }),
+      // Read by `0009`. A setting keeps the address out of the migration file.
+      onCreateConnection: async (connection) => {
+        await connection.executeQuery(
+          CompiledQuery.raw(`SELECT set_config('app.first_owner_email', $1, false)`, [
+            firstOwnerEmail,
+          ]),
+        );
+      },
+    }),
   });
   try {
     const migrator = new Migrator({ db, provider: { getMigrations: readMigrations } });

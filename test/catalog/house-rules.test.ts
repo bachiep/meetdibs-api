@@ -1,6 +1,5 @@
-import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { startApp, WEB } from '../support/app.js';
+import { api, startApp, WEB } from '../support/app.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
 
 describe('US-10 house rules', () => {
@@ -9,7 +8,7 @@ describe('US-10 house rules', () => {
 
   const signInAs = async (role: Role) => {
     const { id, email } = await owner.addUser({ roles: [role] });
-    const response = await request(running.server)
+    const response = await api(running.server)
       .post('/api/v1/auth/login')
       .set('Origin', WEB)
       .send({ email, password: PASSWORD })
@@ -17,14 +16,14 @@ describe('US-10 house rules', () => {
     return { id, cookie: response.get('Set-Cookie')![0]!.split(';')[0]! };
   };
   const read = async (cookie: string) => {
-    const response = await request(running.server)
+    const response = await api(running.server)
       .get('/api/v1/house-rules')
       .set('Cookie', cookie)
       .expect(200);
     return response.body as { content: string; updatedAt: string };
   };
   const write = (cookie: string, content: unknown) =>
-    request(running.server)
+    api(running.server)
       .put('/api/v1/house-rules')
       .set('Origin', WEB)
       .set('Cookie', cookie)
@@ -65,7 +64,7 @@ describe('US-10 house rules', () => {
 
   it('keeps one text for the whole company', async () => {
     await expect(
-      owner.db.query("INSERT INTO house_rules (id, content) VALUES (2, 'x')"),
-    ).rejects.toMatchObject({ constraint: 'house_rules_id_check' });
+      owner.db.query("INSERT INTO house_rules (content) VALUES ('x')"),
+    ).rejects.toMatchObject({ constraint: 'house_rules_pkey' });
   });
 });

@@ -24,7 +24,7 @@ async function asPostgres<T>(url: string, run: (client: Client) => Promise<T>) {
   }
 }
 
-const APP_CONNECTIONS = `FROM pg_stat_activity WHERE datname = current_database() AND usename = 'meetdibs_app'`;
+const APP_CONNECTIONS = `FROM pg_stat_activity WHERE datname = current_database() AND usename IN ('meetdibs_app', 'meetdibs_platform')`;
 
 describe('health', () => {
   it('is alive and ready with a database', async () => {
@@ -34,14 +34,17 @@ describe('health', () => {
     expect((await request(server).get('/health/ready')).status).toBe(200);
   });
 
-  it('stays alive but not ready without a database', async () => {
-    const { server } = await start({
-      env: { DATABASE_URL: 'postgresql://meetdibs_app:test@127.0.0.1:1/none' },
-    });
-    expect((await request(server).get('/health/live')).status).toBe(200);
-    const ready = await request(server).get('/health/ready');
-    expect([ready.status, ready.body]).toEqual([503, { status: 'unavailable' }]);
-  });
+  it.each(['DATABASE_URL', 'PLATFORM_DATABASE_URL'])(
+    'stays alive but not ready when %s does not answer',
+    async (name) => {
+      const { server } = await start({
+        env: { [name]: 'postgresql://meetdibs_app:test@127.0.0.1:1/none' },
+      });
+      expect((await request(server).get('/health/live')).status).toBe(200);
+      const ready = await request(server).get('/health/ready');
+      expect([ready.status, ready.body]).toEqual([503, { status: 'unavailable' }]);
+    },
+  );
 
   it('recovers after the database drops every connection', async () => {
     const { server, database } = await start();

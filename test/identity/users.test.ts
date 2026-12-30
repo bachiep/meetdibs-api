@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { insertSession } from '../../src/identity/sessions.js';
-import { Database } from '../../src/platform/database/database.js';
-import { startApp, WEB } from '../support/app.js';
+import { PlatformDatabase } from '../../src/platform/database/platform-database.js';
+import { api, startApp, WEB } from '../support/app.js';
+import { COMPANY_OWNER } from '../support/company.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
 
 describe('US-20 users and roles', () => {
@@ -19,10 +19,15 @@ describe('US-20 users and roles', () => {
     await running.stop();
   });
   // Each test counts administrators, so none may be left over from the previous one.
-  beforeEach(() => owner.db.query('TRUNCATE users CASCADE'));
+  const clearPeople = () =>
+    owner.db.query(`
+      TRUNCATE sessions, user_credentials, user_roles, audit_logs;
+      DELETE FROM users WHERE id <> '${COMPANY_OWNER}';
+      DELETE FROM accounts a WHERE NOT EXISTS (SELECT 1 FROM users u WHERE u.account_id = a.id);`);
+  beforeEach(clearPeople);
 
   const signIn = async (email: string) => {
-    const response = await request(running.server)
+    const response = await api(running.server)
       .post('/api/v1/auth/login')
       .set('Origin', WEB)
       .send({ email, password: PASSWORD })
@@ -35,14 +40,14 @@ describe('US-20 users and roles', () => {
   };
   /** Without a password: hashing one is slow on purpose, too slow to repeat in a loop. */
   const addAdminWithSession = async () => {
-    const { id } = await owner.addUser({ roles: ['ADMIN'], password: false });
-    const token = await insertSession(running.app.get(Database), id, new Date());
+    const { id, accountId } = await owner.addUser({ roles: ['ADMIN'], password: false });
+    const token = await insertSession(running.app.get(PlatformDatabase), accountId, new Date());
     return { id, cookie: `session=${token}` };
   };
   const get = (path: string, cookie: string) =>
-    request(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
+    api(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
   const setRoles = (cookie: string, userId: string, roles: unknown) =>
-    request(running.server)
+    api(running.server)
       .put(`/api/v1/users/${userId}/roles`)
       .set({ Cookie: cookie, Origin: WEB })
       .send({ roles });
@@ -70,10 +75,13 @@ describe('US-20 users and roles', () => {
         { id: an.id, email: an.email, fullName: 'An', roles: [] },
         { id: binh.id, email: binh.email, fullName: 'Bình', roles: ['ORGANIZER', 'PARTICIPANT'] },
       ],
-      total: 3,
+      total: 4, // with the owner of the company
     });
     const second = await get('users?pageSize=2&page=2', admin.cookie).expect(200);
-    expect(second.body).toMatchObject({ items: [{ id: admin.id }], total: 3 });
+    expect(second.body).toMatchObject({
+      items: [{ id: admin.id }, { id: COMPANY_OWNER }],
+      total: 4,
+    });
   });
 
   it.each(['page=0', 'pageSize=101', 'pageSize=x', 'sort=password'])(
@@ -107,7 +115,7 @@ describe('US-20 users and roles', () => {
 
   it('AC-US20-04 leaves one administrator when two remove each other together', async () => {
     for (let round = 0; round < 10; round++) {
-      await owner.db.query('TRUNCATE users CASCADE');
+      await clearPeople();
       const a = await addAdminWithSession();
       const b = await addAdminWithSession();
       const responses = await Promise.all([

@@ -1,11 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Meeting, MeetingList } from '../../src/booking/meetings.js';
 import { RoomSchedule } from '../../src/booking/room-schedule.js';
 import { insertSession } from '../../src/identity/sessions.js';
-import { Database } from '../../src/platform/database/database.js';
-import { startApp, WEB } from '../support/app.js';
+import { PlatformDatabase } from '../../src/platform/database/platform-database.js';
+import { api, startApp, WEB } from '../support/app.js';
 import { addMeeting } from '../support/meetings.js';
 import { connectOwner, type Role } from '../support/people.js';
 import { addDevice, addSharedRooms } from '../support/rooms.js';
@@ -30,12 +29,12 @@ describe('KT-12 looking at meetings', () => {
   let m2: string;
 
   const signIn = async (role: Role, fullName: string): Promise<Person> => {
-    const { id } = await owner.addUser({ roles: [role], fullName, password: false });
-    const token = await insertSession(running.app.get(Database), id, now);
+    const { id, accountId } = await owner.addUser({ roles: [role], fullName, password: false });
+    const token = await insertSession(running.app.get(PlatformDatabase), accountId, now);
     return { id, cookie: `session=${token}` };
   };
   const get = (path: string, person: Person) =>
-    request(running.server).get(`/api/v1/${path}`).set('Cookie', person.cookie);
+    api(running.server).get(`/api/v1/${path}`).set('Cookie', person.cookie);
   const open = async (id: string, person: Person) => {
     const response = await get(`meetings/${id}`, person).expect(200);
     expect(response.body).toEqual(Meeting.parse(response.body));
@@ -140,7 +139,7 @@ describe('KT-12 looking at meetings', () => {
     });
 
     it('TC-3-12 BR-33 keeps the link out of the log and the audit trail', async () => {
-      const created = await request(running.server)
+      const created = await api(running.server)
         .post('/api/v1/meetings')
         .set('Origin', WEB)
         .set('Cookie', binh.cookie)

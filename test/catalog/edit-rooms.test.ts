@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { startApp, WEB } from '../support/app.js';
+import { api, startApp, WEB } from '../support/app.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
 import { addSharedRooms } from '../support/rooms.js';
 
@@ -18,7 +17,7 @@ describe('US-11 adding and changing rooms', () => {
 
   const signInAs = async (role: Role) => {
     const { email } = await owner.addUser({ roles: [role] });
-    const response = await request(running.server)
+    const response = await api(running.server)
       .post('/api/v1/auth/login')
       .set('Origin', WEB)
       .send({ email, password: PASSWORD })
@@ -26,13 +25,9 @@ describe('US-11 adding and changing rooms', () => {
     return response.get('Set-Cookie')![0]!.split(';')[0]!;
   };
   const add = (body: object, cookie = admin) =>
-    request(running.server)
-      .post('/api/v1/rooms')
-      .set('Origin', WEB)
-      .set('Cookie', cookie)
-      .send(body);
+    api(running.server).post('/api/v1/rooms').set('Origin', WEB).set('Cookie', cookie).send(body);
   const change = (id: string, body: object, cookie = admin) =>
-    request(running.server)
+    api(running.server)
       .patch(`/api/v1/rooms/${id}`)
       .set('Origin', WEB)
       .set('Cookie', cookie)

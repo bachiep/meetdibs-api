@@ -9,7 +9,7 @@ interface Person {
   status: 'ACTIVE' | 'LOCKED' | 'PENDING' | 'INACTIVE';
 }
 
-export const PEOPLE: readonly [Person, ...Person[]] = [
+const PEOPLE: readonly [Person, ...Person[]] = [
   { email: 'admin@meetdibs.test', fullName: 'Quản Trị Mẫu', roles: ['ADMIN'], status: 'ACTIVE' },
   {
     email: 'nv01@meetdibs.test',
@@ -167,9 +167,9 @@ export const PEOPLE: readonly [Person, ...Person[]] = [
   },
 ];
 
-export const DEPARTMENTS = ['Kỹ thuật', 'Kinh doanh', 'Nhân sự', 'Tài chính', 'Vận hành'];
+const DEPARTMENTS = ['Kỹ thuật', 'Kinh doanh', 'Nhân sự', 'Tài chính', 'Vận hành'];
 
-export const ROOMS = [
+const ROOMS = [
   { name: 'Hoa Sen', location: 'Tầng 2', capacity: 6, status: 'ACTIVE' },
   { name: 'Hoa Mai', location: 'Tầng 2', capacity: 8, status: 'ACTIVE' },
   { name: 'Hoa Đào', location: 'Tầng 2', capacity: 4, status: 'ACTIVE' },
@@ -184,7 +184,7 @@ export const ROOMS = [
   { name: 'Phượng Vỹ', location: 'Tầng 3', capacity: 8, status: 'MAINTENANCE' },
 ];
 
-export const FIXED_EQUIPMENT = [
+const FIXED_EQUIPMENT = [
   { type: 'Màn hình TV', room: 'Hoa Sen' },
   { type: 'Màn hình TV', room: 'Hoa Mai' },
   { type: 'Màn hình TV', room: 'Hoa Đào' },
@@ -199,7 +199,7 @@ export const FIXED_EQUIPMENT = [
   { type: 'Màn hình TV', room: 'Phượng Vỹ' },
 ];
 
-export const MOBILE_EQUIPMENT = [
+const MOBILE_EQUIPMENT = [
   'Máy chiếu',
   'Máy chiếu',
   'Máy chiếu',
@@ -233,4 +233,74 @@ export const TITLES = [
   'Tổng kết dự án',
   'Thảo luận thiết kế',
   'Trao đổi một-một',
+];
+
+interface SampleCompany {
+  name: string;
+  /** The first one owns the company. */
+  people: readonly [Person, ...Person[]];
+  departments: string[];
+  rooms: { name: string; location: string; capacity: number; status: string }[];
+  fixedEquipment: { type: string; room: string }[];
+  mobileEquipment: string[];
+}
+
+/** Nobody but Trần Quốc Bảo works in both, and both have a room called Hoa Sen and Hoa Mai. */
+export const COMPANIES: readonly [SampleCompany, SampleCompany] = [
+  {
+    name: 'Sao Mai',
+    people: PEOPLE,
+    departments: DEPARTMENTS,
+    rooms: ROOMS,
+    fixedEquipment: FIXED_EQUIPMENT,
+    mobileEquipment: MOBILE_EQUIPMENT,
+  },
+  {
+    name: 'Bến Xanh',
+    people: [
+      {
+        email: 'admin@benxanh.test',
+        fullName: 'Quản Trị Bến Xanh',
+        roles: ['ADMIN'],
+        status: 'ACTIVE',
+      },
+      {
+        email: 'nv02@meetdibs.test',
+        fullName: 'Trần Quốc Bảo',
+        roles: ['PARTICIPANT'],
+        status: 'ACTIVE',
+      },
+      {
+        email: 'nv01@benxanh.test',
+        fullName: 'Phùng Thanh Hà',
+        roles: ['ORGANIZER'],
+        status: 'ACTIVE',
+      },
+      {
+        email: 'nv02@benxanh.test',
+        fullName: 'Lâm Đức Khôi',
+        roles: ['ORGANIZER'],
+        status: 'ACTIVE',
+      },
+      {
+        email: 'nv03@benxanh.test',
+        fullName: 'Nghiêm Thu Lan',
+        roles: ['PARTICIPANT'],
+        status: 'ACTIVE',
+      },
+    ],
+    departments: ['Kỹ thuật', 'Kinh doanh'],
+    rooms: [
+      { name: 'Hoa Sen', location: 'Tầng 1', capacity: 5, status: 'ACTIVE' },
+      { name: 'Hoa Mai', location: 'Tầng 1', capacity: 10, status: 'ACTIVE' },
+      { name: 'Sóng Biển', location: 'Tầng 1', capacity: 8, status: 'ACTIVE' },
+      { name: 'Hải Đăng', location: 'Tầng 2', capacity: 12, status: 'ACTIVE' },
+      { name: 'Cánh Buồm', location: 'Tầng 2', capacity: 4, status: 'ACTIVE' },
+    ],
+    fixedEquipment: [
+      { type: 'Màn hình TV', room: 'Hoa Sen' },
+      { type: 'Máy chiếu', room: 'Hải Đăng' },
+    ],
+    mobileEquipment: ['Webcam', 'Webcam', 'Máy chiếu', 'Loa hội nghị', 'Bảng trắng'],
+  },
 ];

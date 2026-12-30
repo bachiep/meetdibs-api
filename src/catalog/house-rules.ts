@@ -12,12 +12,11 @@ export type HouseRules = z.infer<typeof HouseRules>;
 export const NewHouseRules = z.strictObject({ content: z.string().trim().min(1).max(5000) });
 export type NewHouseRules = z.infer<typeof NewHouseRules>;
 
-// The migration adds the only row, and the app account can neither add nor delete one.
+// Every company starts with its one row, and the app account can neither add nor delete it.
 export async function readHouseRules(db: Queryable): Promise<HouseRules> {
   const { content, updated_at } = await db
     .selectFrom('house_rules')
     .select(['content', 'updated_at'])
-    .where('id', '=', 1)
     .executeTakeFirstOrThrow();
   return { content, updatedAt: updated_at.toISOString() };
 }
@@ -30,7 +29,7 @@ export async function writeHouseRules(
   const { updated_at } = await db
     .updateTable('house_rules')
     .set({ content, updated_by: actorId, updated_at: sql`now()` })
-    .where('id', '=', 1)
+    .where('company_id', '=', sql<string>`current_setting('app.company_id')::uuid`)
     .returning('updated_at')
     .executeTakeFirstOrThrow();
   return { content, updatedAt: updated_at.toISOString() };

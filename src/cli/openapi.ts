@@ -10,6 +10,7 @@ const config = loadConfig({
   NODE_ENV: 'development',
   APP_URL: 'http://localhost',
   DATABASE_URL: 'postgresql://localhost/unused',
+  PLATFORM_DATABASE_URL: 'postgresql://localhost/unused',
 });
 const app = await createApp(config, { logger: new ConsoleLogger({ logLevels: ['error'] }) });
 await writeFile('openapi.json', `${JSON.stringify(describeApi(app), null, 2)}\n`);

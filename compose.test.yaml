@@ -8,6 +8,7 @@ services:
       POSTGRES_PASSWORD: test
       OWNER_PASSWORD: test
       APP_PASSWORD: test
+      PLATFORM_PASSWORD: test
     ports:
       - '127.0.0.1:5434:5432'
     tmpfs:

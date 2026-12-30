@@ -38,6 +38,14 @@ export default tseslint.config(
               regex: `^(\\.\\./)+(${forbidden(name, allowed)})(/|\\.js$)`,
               message: 'See moduleUses in eslint.config.js for what this module may use.',
             },
+            ...(name === 'platform' || name === 'identity'
+              ? []
+              : [
+                  {
+                    regex: '/database/(platform-database|company-databases)\\.js$',
+                    message: 'Take the database of the company with @CompanyDb().',
+                  },
+                ]),
           ],
         },
       ],
