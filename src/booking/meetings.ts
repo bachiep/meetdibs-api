@@ -15,7 +15,14 @@ export const Meeting = z.strictObject({
   state: MeetingState,
   room: z.strictObject({ id: z.uuid(), name: z.string(), location: z.string().nullable() }),
   organizer: z.strictObject({ id: z.uuid(), fullName: z.string() }),
-  equipment: z.array(z.strictObject({ type: z.string(), assetCode: z.string(), name: z.string() })),
+  equipment: z.array(
+    z.strictObject({
+      typeId: z.uuid(),
+      type: z.string(),
+      assetCode: z.string(),
+      name: z.string(),
+    }),
+  ),
   meetingUrl: z.string().nullable(),
   version: z.int(),
   /** Null for someone who was not invited, such as the organizer. */
@@ -117,7 +124,7 @@ export async function readMeeting(
     .selectFrom('equipment_bookings as b')
     .innerJoin('equipment as e', 'e.id', 'b.equipment_id')
     .innerJoin('equipment_types as t', 't.id', 'e.equipment_type_id')
-    .select(['t.name as type', 'e.asset_code as assetCode', 'e.name'])
+    .select(['t.id as typeId', 't.name as type', 'e.asset_code as assetCode', 'e.name'])
     .where('b.meeting_id', '=', id)
     .where('b.status', '=', 'RESERVED')
     .orderBy('t.name')

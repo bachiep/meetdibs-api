@@ -52,6 +52,7 @@ const EXPECTED = {
   'PUT equipment/:id/status': ['ADMIN'],
   'PUT equipment/:id/room': ['ADMIN'],
   'POST meetings': ['ORGANIZER', 'ADMIN'],
+  'PATCH meetings/:id': ['ORGANIZER', 'ADMIN'],
 };
 
 describe('US-20 who may call what', () => {

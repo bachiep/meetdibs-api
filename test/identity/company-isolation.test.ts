@@ -92,6 +92,10 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
     query: { from: '2026-12-29', to: '2026-12-29' },
   }),
   'get /meetings/{id}': ({ meeting }) => ({ path: `meetings/${meeting}` }),
+  'patch /meetings/{id}': ({ meeting, room, type }) => ({
+    path: `meetings/${meeting}`,
+    body: { version: 1, ...HOUR, roomId: room, equipment: [{ typeId: type, count: 1 }] },
+  }),
   'post /meetings': ({ room, type }) => ({
     path: 'meetings',
     body: {

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
 import { z } from 'zod';
 import { CompanyDb, SignedInUser } from '../identity/access.guard.js';
 import type { CurrentUser } from '../identity/sessions.js';
@@ -9,6 +9,7 @@ import { Access } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
 import { ZodPipe } from '../platform/http/zod.pipe.js';
 import { bookMeeting, NewMeeting } from './book-meeting.js';
+import { changeMeeting, MeetingChanges } from './change-meeting.js';
 import { listMeetings, Meeting, MeetingList, MeetingsQuery, readMeeting } from './meetings.js';
 
 @Controller('meetings')
@@ -48,5 +49,17 @@ export class MeetingsController {
     @SignedInUser() user: CurrentUser,
   ) {
     return bookMeeting(db, this.config, this.clock.now(), user, input);
+  }
+
+  @Patch(':id')
+  @Access(['ORGANIZER', 'ADMIN'])
+  @Returns(Meeting)
+  change(
+    @CompanyDb() db: Database,
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @Body(new ZodPipe(MeetingChanges)) changes: MeetingChanges,
+    @SignedInUser() user: CurrentUser,
+  ) {
+    return changeMeeting(db, this.config, this.clock.now(), user, id, changes);
   }
 }
