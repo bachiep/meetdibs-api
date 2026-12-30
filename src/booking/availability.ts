@@ -1,0 +1,116 @@
+import { sql } from 'kysely';
+import { z } from 'zod';
+import { selectOpenRooms } from '../catalog/rooms.js';
+import type { CurrentUser } from '../identity/sessions.js';
+import type { Queryable } from '../platform/database/database.js';
+import { AppError } from '../platform/errors.js';
+import { requireBookingTime, Time } from './booking-time.js';
+import { equipmentNeeds, nameTypes, overlaps, selectFreeDevices } from './free-devices.js';
+import { rankRooms, Suggestion, type Need } from './rank-rooms.js';
+
+/** `<equipment type id>:<count>`. */
+const NeedText = z
+  .string()
+  .regex(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}:([1-9][0-9]?|100)$/)
+  .transform((text) => ({ typeId: text.slice(0, 36), count: Number(text.slice(37)) }));
+
+export const AvailabilityQuery = z.strictObject({
+  startAt: Time,
+  endAt: Time,
+  attendees: z.coerce.number().int().min(1).max(1000),
+  /** The meeting being moved: its own booking does not count. */
+  excludeMeetingId: z.uuid().optional(),
+  /** Repeated for each type; written once, it arrives as plain text. */
+  equipment: z
+    .preprocess((value) => (typeof value === 'string' ? [value] : value), equipmentNeeds(NeedText))
+    .default([]),
+});
+export type AvailabilityQuery = z.infer<typeof AvailabilityQuery>;
+
+export const Availability = z.strictObject({
+  /** The best fit first. */
+  rooms: z.array(Suggestion),
+  /** The first condition that left no room at all. */
+  noneBecause: z.enum(['TOO_SMALL', 'BUSY', 'NO_EQUIPMENT']).nullable(),
+});
+export type Availability = z.infer<typeof Availability>;
+
+export async function findRooms(
+  db: Queryable,
+  daysAhead: number,
+  now: Date,
+  user: CurrentUser,
+  query: AvailabilityQuery,
+): Promise<Availability> {
+  const { startAt, endAt, attendees, excludeMeetingId } = query;
+  requireBookingTime({ startAt, endAt, now, daysAhead });
+  if (excludeMeetingId) await requireOwnMeeting(db, user, excludeMeetingId);
+
+  const needs = await countFreeDevices(db, query);
+
+  const largeEnough = selectOpenRooms(db).where('r.capacity', '>=', attendees);
+  const rooms = await largeEnough
+    .where((eb) =>
+      eb.not(
+        eb.exists(
+          eb
+            .selectFrom('room_bookings as b')
+            .select('b.id')
+            .whereRef('b.room_id', '=', 'r.id')
+            .where('b.status', 'in', [sql.lit('CONFIRMED'), sql.lit('CHECKED_IN')])
+            .where(overlaps(query))
+            .$if(excludeMeetingId !== undefined, (own) =>
+              own.where('b.meeting_id', '<>', excludeMeetingId!),
+            ),
+        ),
+      ),
+    )
+    .execute();
+  if (rooms.length > 0) {
+    const ranked = rankRooms(rooms, needs);
+    return { rooms: ranked, noneBecause: ranked.length > 0 ? null : 'NO_EQUIPMENT' };
+  }
+  const anyLargeEnough = await largeEnough.limit(1).executeTakeFirst();
+  return { rooms: [], noneBecause: anyLargeEnough ? 'BUSY' : 'TOO_SMALL' };
+}
+
+/** Counts the movable devices of each requested type that nobody holds at that time. */
+async function countFreeDevices(db: Queryable, query: AvailabilityQuery): Promise<Need[]> {
+  const { equipment } = query;
+  if (equipment.length === 0) return [];
+  const types = await db
+    .selectFrom('equipment_types as t')
+    .leftJoin(
+      selectFreeDevices(db, query).select(['e.id', 'e.equipment_type_id']).as('free'),
+      'free.equipment_type_id',
+      't.id',
+    )
+    .select((eb) => [
+      't.id',
+      't.name',
+      eb.cast<number>(eb.fn.count('free.id'), 'integer').as('free'),
+    ])
+    .where(
+      't.id',
+      'in',
+      equipment.map(({ typeId }) => typeId),
+    )
+    .groupBy('t.id')
+    .execute();
+  return nameTypes(equipment, types).map(({ type, count }) => ({
+    type: type.name,
+    count,
+    free: type.free,
+  }));
+}
+
+/** Says the same whether the meeting is not theirs or does not exist. */
+async function requireOwnMeeting(db: Queryable, user: CurrentUser, id: string) {
+  const meeting = await db
+    .selectFrom('meetings')
+    .select('organizer_id')
+    .where('id', '=', id)
+    .executeTakeFirst();
+  if (meeting && (meeting.organizer_id === user.id || user.roles.includes('ADMIN'))) return;
+  throw new AppError('NOT_FOUND', 'Không tìm thấy cuộc họp.');
+}

@@ -1,0 +1,81 @@
+import { Injectable } from '@nestjs/common';
+import { sql } from 'kysely';
+import { Clock } from '../platform/clock.js';
+import { PlatformDatabase } from '../platform/database/platform-database.js';
+import { AppError } from '../platform/errors.js';
+import { AttemptLimiter } from './attempt-limiter.js';
+import { listMyCompanies, type MyCompanies } from './companies.js';
+import { UNUSABLE_HASH, verifyPassword } from './password.js';
+import { insertSession } from './sessions.js';
+
+const MAX_FAILURES_IN_A_ROW = 100;
+
+// One message for every reason, so that it does not tell which emails have an account.
+const refused = () => new AppError('UNAUTHENTICATED', 'Email hoặc mật khẩu không đúng.');
+
+@Injectable()
+export class AuthService {
+  private readonly attempts = new AttemptLimiter({
+    max: 5,
+    windowMs: 15 * 60_000,
+    maxKeys: 10_000,
+  });
+
+  constructor(
+    private readonly platform: PlatformDatabase,
+    private readonly clock: Clock,
+  ) {}
+
+  /** Lets in everyone who knows the password; what they may open is decided company by company. */
+  async login(
+    email: string,
+    password: string,
+    address: string,
+  ): Promise<{ token: string; companies: MyCompanies }> {
+    const now = this.clock.now();
+    const key = `${address} ${email}`;
+    // Counted before the check, so that guesses sent together are all counted.
+    const waitMs = this.attempts.take(key, now.getTime());
+    if (waitMs > 0) {
+      throw new AppError('RATE_LIMITED', 'Bạn đã nhập sai nhiều lần. Vui lòng thử lại sau.', {
+        retryAfterSeconds: Math.ceil(waitMs / 1000),
+      });
+    }
+
+    const account = await this.platform
+      .selectFrom('accounts as a')
+      .innerJoin('user_credentials as c', 'c.account_id', 'a.id')
+      .select(['a.id', 'c.password_hash'])
+      .where(sql`lower(a.email)`, '=', email)
+      .executeTakeFirst();
+    const matches = await verifyPassword(password, account?.password_hash ?? UNUSABLE_HASH);
+    if (!account) throw refused();
+    if (!matches) {
+      await this.platform
+        .updateTable('user_credentials')
+        .set({ failed_attempts: sql`failed_attempts + 1` })
+        .where('account_id', '=', account.id)
+        .execute();
+      throw refused();
+    }
+
+    const signedIn = await this.startSession(account.id, account.password_hash, now);
+    this.attempts.clear(key);
+    return signedIn;
+  }
+
+  private startSession(accountId: string, passwordHash: string, now: Date) {
+    return this.platform.transaction().execute(async (trx) => {
+      const credentials = await trx
+        .updateTable('user_credentials')
+        .set({ failed_attempts: 0 })
+        .where('account_id', '=', accountId)
+        .where('password_hash', '=', passwordHash) // not changed since it was checked
+        .where('failed_attempts', '<', MAX_FAILURES_IN_A_ROW)
+        .executeTakeFirstOrThrow();
+      if (credentials.numUpdatedRows === 0n) throw refused();
+      const token = await insertSession(trx, accountId, now);
+      return { token, companies: await listMyCompanies(trx, accountId) };
+    });
+  }
+}

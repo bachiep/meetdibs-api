@@ -1,10 +1,12 @@
-# MeetDibs – Smart Meeting Room Booking Platform
+# MeetDibs API
 
 > Đặt phòng không trùng lịch — giữ chỗ đúng lúc, giải phóng phòng thông minh.
 
 MeetDibs là nền tảng đặt phòng họp nội bộ, giải quyết hai vấn đề: đặt trùng phòng/thiết bị và phòng bị giữ nhưng không ai dùng.
 
-**Trạng thái:** đang khởi tạo, chưa có phiên bản chạy được.
+Repo này là **backend**: API, database và migration. Giao diện ở repo [meetdibs-web](https://github.com/bachiep/meetdibs-web).
+
+**Trạng thái:** đã có đăng nhập, phân quyền, quản lý phòng, thiết bị và nội quy, tìm phòng trống, đặt phòng kèm thiết bị, xem lịch. Chưa có sửa, hủy cuộc họp, check-in và thông báo.
 
 ## Tính năng dự kiến cho MVP
 
@@ -29,15 +31,116 @@ MeetDibs là nền tảng đặt phòng họp nội bộ, giải quyết hai v�
 ```mermaid
 flowchart LR
   U[Trình duyệt] -->|HTTPS / WebSocket| N[Reverse proxy]
-  N --> F[Frontend tĩnh]
-  N --> B[Backend NestJS]
+  N --> F[Giao diện: meetdibs-web]
+  N --> B[API: repo này]
   B --> D[(PostgreSQL 18)]
   B --> M[Dịch vụ email]
 ```
 
+## Cấu trúc mã nguồn
+
+```text
+src/
+  main.ts, app.ts   Khởi động và ghép các module
+  platform/         Nền chung: cấu hình, database, HTTP, lỗi, kiểm tra sức khỏe
+  identity/         Đăng nhập, phiên, công ty, người dùng, vai trò, nhật ký đổi quyền
+  catalog/          Phòng, thiết bị, hướng dẫn, nội quy
+  booking/          Tìm phòng, đặt phòng, lịch, đổi trạng thái phòng và thiết bị
+  cli/              Lệnh chạy tay: migrate, tạo công ty đầu tiên, dữ liệu mẫu, OpenAPI
+  seed/             Dữ liệu mẫu
+migrations/         Thay đổi database, đánh số tăng dần, chỉ thêm tệp mới
+test/               Chia thư mục như src, chạy trên PostgreSQL thật
+```
+
+- Các module chỉ gọi một chiều: `booking` → `catalog` → `identity` → `platform`. ESLint chặn chiều ngược lại (`moduleUses` trong `eslint.config.js`).
+- Module chỉ ghi vào bảng của mình. Module khác được đọc, hoặc gọi hàm của module sở hữu để ghi.
+- Mỗi yêu cầu nói rõ công ty bằng header `Company-Id`. Controller nhận database của công ty đó qua `@CompanyDb()`; PostgreSQL chặn mọi dòng của công ty khác, nên câu truy vấn không phải tự lọc.
+- Trong một module: `*.controller.ts` nhận yêu cầu và khai báo quyền; các tệp còn lại chứa quy tắc nghiệp vụ và câu truy vấn.
+
 ## Cách chạy
 
-Sẽ bổ sung khi có khung ứng dụng và Docker Compose.
+Cần Docker. Chép `.env.example` thành `.env`, thay các giá trị `change-me` (mật khẩu chỉ gồm chữ và số vì nằm trong URL).
+
+### Chạy API bằng Docker
+
+```sh
+docker compose up -d --build --wait
+docker compose exec api node dist/cli/create-admin.js
+```
+
+API ở http://localhost:3000. Lệnh thứ hai hỏi tên công ty và thông tin chủ công ty, chỉ cần chạy một lần. Thêm người vào công ty thì chạy `docker compose exec api node dist/cli/create-user.js`, trả lời câu hỏi tương tự.
+Muốn dùng trên trình duyệt thì chạy tiếp repo `meetdibs-web`, rồi mở http://localhost:8080.
+
+Muốn có sẵn phòng, người dùng và lịch họp giả để thử (không chạy được khi `NODE_ENV=production`):
+
+```sh
+docker compose exec api node dist/cli/seed.js
+```
+
+Dữ liệu mẫu có hai công ty: `admin@meetdibs.test` quản trị Sao Mai, `admin@benxanh.test` quản trị Bến Xanh, `nv02@meetdibs.test` làm ở cả hai. Mật khẩu chung của các tài khoản mẫu ở `src/seed/seed.ts`. Khi phát triển thì dùng `npm run db:seed`.
+
+### Phát triển
+
+Cần thêm Node 24 (từ 24.7). API bằng Docker cũng dùng cổng 3000, nên tắt nó trước: `docker compose stop api`.
+
+```sh
+npm ci
+npm run db:up         # chỉ bật database
+npm run db:migrate
+npm run dev
+```
+
+### Kiểm tra
+
+```sh
+npm run db:test:up    # database riêng cho test, nằm trong bộ nhớ
+npm test
+npm run lint
+npm run typecheck
+npm run db:types:check
+```
+
+Đổi migration thì chạy `npm run db:types` để sinh lại kiểu dữ liệu.
+Thêm hoặc đổi API thì chạy `npm run openapi` để sinh lại `openapi.json`, rồi cập nhật bản chép ở repo `meetdibs-web`.
+
+## Triển khai
+
+Push vào `main` thì CI build image ARM64 và đẩy lên `ghcr.io`, nhãn là mã commit. Hai repo triển khai riêng: đổi cả hai thì API trước, web sau.
+
+Trên máy chủ cần Docker, một bản chép của repo này và một thư mục riêng chứa `.env` theo mẫu `.env.production.example`. Rồi chạy:
+
+```sh
+export MEETDIBS_DIR=<thư mục đó>
+docker/deploy.sh api <mã commit>   # sao lưu, đọc thử bản sao lưu, migration, đổi image, kiểm tra
+docker/deploy.sh web <mã commit>
+docker/deploy.sh rollback          # về bản ngay trước
+docker compose --env-file "$MEETDIBS_DIR/.env" --env-file "$MEETDIBS_DIR/current" -f compose.production.yaml exec api node dist/cli/create-admin.js
+```
+
+- Lỗi ở bước nào thì dừng ở bước đó và tự quay về image đang chạy trước đó. Không chạy ngược migration, nên migration mới phải chạy được với code liền trước.
+- Muốn về bản cũ hơn thì chạy `deploy.sh` với mã commit của bản đó.
+- Chỉ `web` mở cổng, và chỉ trong máy. Nginx của máy chủ phải tự đặt header `X-Real-IP`, ghi đè cái người dùng gửi, vì API đếm số lần sai mật khẩu theo địa chỉ này.
+- Bản sao lưu trước mỗi lần triển khai nằm trong `$MEETDIBS_DIR/backups`, chưa tự xóa.
+- Thử cả quy trình trên máy Linux có Docker: `docker/deploy-test.sh <image API> <image web>`.
+
+## Nâng cấp
+
+### Từ bản một công ty lên bản nhiều công ty (migration `0009`)
+
+Bản API trước đó không chạy được sau bước này, nên dừng API và sao lưu database trước. Mọi người phải đăng nhập lại một lần.
+
+1. Thêm `PLATFORM_PASSWORD` và `PLATFORM_DATABASE_URL` vào `.env` (xem `.env.example`), mật khẩu chỉ gồm chữ và số.
+2. Tạo tài khoản database mới bằng tài khoản `postgres`, thay `<mật khẩu>` bằng giá trị vừa đặt:
+
+   ```sql
+   CREATE ROLE meetdibs_platform LOGIN PASSWORD '<mật khẩu>';
+   GRANT CONNECT ON DATABASE meetdibs TO meetdibs_platform;
+   ```
+
+3. Đặt `FIRST_OWNER_EMAIL` là email của quản trị viên sẽ làm chủ công ty rồi chạy migration. Thiếu hoặc sai người thì migration dừng, nói rõ lý do và không đổi gì.
+4. Xóa `FIRST_OWNER_EMAIL` khỏi `.env`, mở lại API và chạy `docker/smoke-test.sh`.
+
+Lỗi trong lúc chạy thì database tự trở về như cũ. Lỗi phát hiện sau đó thì khôi phục bản sao lưu.
 
 ## Đóng góp
 

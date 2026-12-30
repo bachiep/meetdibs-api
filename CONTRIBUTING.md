@@ -19,7 +19,7 @@ Không commit thẳng lên `main` và `develop`. Ngoại lệ duy nhất là com
 
 ## Commit
 
-Theo Conventional Commits: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`. Mỗi commit là một thay đổi logic hoàn chỉnh. Ví dụ: `feat(bookings): reject overlapping room bookings`.
+Theo Conventional Commits: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`. Mỗi commit là một thay đổi logic hoàn chỉnh. Ví dụ: `feat(bookings): reject overlapping room bookings`. Dòng cuối nội dung commit và PR ghi task đang làm: `Task: <mã task> <tên task>`.
 
 ## Quy trình một thay đổi
 
@@ -28,6 +28,14 @@ Theo Conventional Commits: `feat`, `fix`, `test`, `docs`, `refactor`, `chore`. M
 3. Viết code vừa đủ để test xanh, rồi refactor trong phạm vi.
 4. Chạy lint, typecheck, test và build.
 5. Tự đọc lại `git diff`, mở PR theo mẫu.
+
+## Thay đổi cần cả hai repo
+
+API và giao diện nằm ở hai repo: `meetdibs-api` và `meetdibs-web`.
+
+1. Merge PR của API trước. API mới phải còn chạy được với giao diện đang có.
+2. Merge PR của giao diện sau. Hai PR dẫn link tới nhau.
+3. Muốn bỏ một trường hay một đường dẫn của API: bỏ ở giao diện trước, ở API sau.
 
 ## Quy tắc code
 

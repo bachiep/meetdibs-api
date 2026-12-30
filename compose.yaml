@@ -1,0 +1,64 @@
+# Database and API for development. The web app lives in the meetdibs-web repository and joins
+# this network, so start this one first.
+name: meetdibs
+
+services:
+  db:
+    image: postgres:18.7
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?}
+      APP_PASSWORD: ${APP_PASSWORD:?}
+      PLATFORM_PASSWORD: ${PLATFORM_PASSWORD:?see "Nâng cấp" in README.md}
+    ports:
+      - '127.0.0.1:5433:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      # The init phase only listens on the socket, so checking TCP waits until init has finished.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'meetdibs']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  migrate:
+    build: .
+    command: ['node', 'dist/cli/migrate.js']
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://meetdibs_owner:${OWNER_PASSWORD}@db:5432/meetdibs
+      # Only for the upgrade of a database already in use, see README.md
+      FIRST_OWNER_EMAIL: ${FIRST_OWNER_EMAIL:-}
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    build: .
+    ports:
+      - '127.0.0.1:3000:3000'
+    environment:
+      NODE_ENV: development # production requires https
+      APP_URL: http://localhost:8080
+      BEHIND_PROXY: 'true'
+      DATABASE_URL: postgresql://meetdibs_app:${APP_PASSWORD}@db:5432/meetdibs
+      PLATFORM_DATABASE_URL: postgresql://meetdibs_platform:${PLATFORM_PASSWORD}@db:5432/meetdibs
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  default:
+    name: meetdibs
+
+volumes:
+  pgdata:
