@@ -6,7 +6,7 @@ MeetDibs là nền tảng đặt phòng họp nội bộ, giải quyết hai v�
 
 Repo này là **backend**: API, database và migration. Giao diện ở repo [meetdibs-web](https://github.com/bachiep/meetdibs-web).
 
-**Trạng thái:** đã có đăng nhập, phân quyền, quản lý phòng và thiết bị, tìm phòng trống. Chưa có đặt phòng.
+**Trạng thái:** đã có đăng nhập, phân quyền, quản lý phòng, thiết bị và nội quy, tìm phòng trống, đặt phòng kèm thiết bị, xem lịch. Chưa có sửa, hủy cuộc họp, check-in và thông báo.
 
 ## Tính năng dự kiến cho MVP
 
@@ -36,6 +36,25 @@ flowchart LR
   B --> D[(PostgreSQL 18)]
   B --> M[Dịch vụ email]
 ```
+
+## Cấu trúc mã nguồn
+
+```text
+src/
+  main.ts, app.ts   Khởi động và ghép các module
+  platform/         Nền chung: cấu hình, database, HTTP, lỗi, kiểm tra sức khỏe
+  identity/         Đăng nhập, phiên, người dùng, vai trò, nhật ký đổi quyền
+  catalog/          Phòng, thiết bị, hướng dẫn, nội quy
+  booking/          Tìm phòng, đặt phòng, lịch, đổi trạng thái phòng và thiết bị
+  cli/              Lệnh chạy tay: migrate, tạo quản trị viên, dữ liệu mẫu, OpenAPI
+  seed/             Dữ liệu mẫu
+migrations/         Thay đổi database, đánh số tăng dần, chỉ thêm tệp mới
+test/               Chia thư mục như src, chạy trên PostgreSQL thật
+```
+
+- Các module chỉ gọi một chiều: `booking` → `catalog` → `identity` → `platform`. ESLint chặn chiều ngược lại (`moduleUses` trong `eslint.config.js`).
+- Module chỉ ghi vào bảng của mình. Module khác được đọc, hoặc gọi hàm của module sở hữu để ghi.
+- Trong một module: `*.controller.ts` nhận yêu cầu và khai báo quyền; các tệp còn lại chứa quy tắc nghiệp vụ và câu truy vấn.
 
 ## Cách chạy
 
