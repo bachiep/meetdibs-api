@@ -6,6 +6,7 @@ import type { Database, Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
 import { lockOwnMeeting, wrongState } from './change-meeting.js';
 import { readMeeting, type Meeting } from './meetings.js';
+import type { Moment } from './moment.js';
 import { guestsToTell, notify } from './notify.js';
 import { releaseDevices } from './reserve.js';
 
@@ -38,13 +39,14 @@ export const listCancelReasons = async (db: Queryable): Promise<z.infer<typeof C
 /** Needs no version: whoever wants it gone wants every version gone. Asked again, it changes nothing. */
 export const cancelMeeting = (
   db: Database,
-  now: Date,
+  moment: Moment,
   user: CurrentUser,
   id: string,
   { reasonId, note }: Cancellation,
 ): Promise<Meeting> =>
   db.transaction().execute(async (trx) => {
-    const old = await lockOwnMeeting(trx, now, user, id);
+    const { now } = moment;
+    const old = await lockOwnMeeting(trx, moment, user, id);
     if (old.state === 'CANCELLED') return old;
     if (old.state !== 'UPCOMING' && old.state !== 'AWAITING_CHECK_IN') {
       throw wrongState(old, 'Cuộc họp này không còn hủy được.');
@@ -103,5 +105,5 @@ export const cancelMeeting = (
         details: { reasonId },
       });
     }
-    return readMeeting(trx, now, user, id);
+    return readMeeting(trx, moment, user, id);
   });

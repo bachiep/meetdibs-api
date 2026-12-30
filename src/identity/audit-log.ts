@@ -10,7 +10,8 @@ interface AuditEntry {
     | 'EQUIPMENT_STATUS_CHANGED'
     | 'MEETING_CHANGED'
     | 'MEETING_CANCELLED'
-    | 'MEETING_ORGANIZER_CHANGED';
+    | 'MEETING_ORGANIZER_CHANGED'
+    | 'CHECK_IN_CODE_CHANGED';
   targetType: 'USER' | 'ROOM' | 'EQUIPMENT' | 'MEETING';
   targetId: string;
   /** Never names, emails or addresses: entries cannot be anonymized later. */

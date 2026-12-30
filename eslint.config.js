@@ -13,6 +13,31 @@ const forbidden = (name, allowed) =>
     .filter((other) => other !== name && !allowed.includes(other))
     .join('|');
 
+const restrictImports = (files, name, allowed, needsCompany) => ({
+  files: [files],
+  rules: {
+    'no-restricted-imports': [
+      'error',
+      {
+        patterns: [
+          {
+            regex: `^(\\.\\./)+(${forbidden(name, allowed)})(/|\\.js$)`,
+            message: 'See moduleUses in eslint.config.js for what this module may use.',
+          },
+          ...(needsCompany
+            ? [
+                {
+                  regex: '/database/(platform-database|company-databases)\\.js$',
+                  message: 'Take the database of the company with @CompanyDb().',
+                },
+              ]
+            : []),
+        ],
+      },
+    ],
+  },
+});
+
 const banned = (selector, message) => ({ selector, message });
 /** A second place that writes these, or reads the time, is where the rules between them get lost. */
 const oneClock = banned(
@@ -44,28 +69,9 @@ export default tseslint.config(
     files: ['src/seed/**', 'src/cli/**', 'src/platform/clock.ts'],
     rules: { 'no-restricted-syntax': 'off' },
   },
-  ...Object.entries(moduleUses).map(([name, allowed]) => ({
-    files: [`src/${name}/**`],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              regex: `^(\\.\\./)+(${forbidden(name, allowed)})(/|\\.js$)`,
-              message: 'See moduleUses in eslint.config.js for what this module may use.',
-            },
-            ...(name === 'platform' || name === 'identity'
-              ? []
-              : [
-                  {
-                    regex: '/database/(platform-database|company-databases)\\.js$',
-                    message: 'Take the database of the company with @CompanyDb().',
-                  },
-                ]),
-          ],
-        },
-      ],
-    },
-  })),
+  ...Object.entries(moduleUses).map(([name, allowed]) =>
+    restrictImports(`src/${name}/**`, name, allowed, !['platform', 'identity'].includes(name)),
+  ),
+  // A job works for every company, so there is no request to take one from.
+  restrictImports('src/booking/*-job.ts', 'booking', moduleUses.booking, false),
 );

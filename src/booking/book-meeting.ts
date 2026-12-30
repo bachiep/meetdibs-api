@@ -8,6 +8,7 @@ import { AppError } from '../platform/errors.js';
 import { requireBookingTime, Time } from './booking-time.js';
 import { equipmentNeeds } from './free-devices.js';
 import { readMeeting, type Meeting } from './meetings.js';
+import type { Moment } from './moment.js';
 import { holdDevices, lockRooms, refuseBookedRoom, requireOpen, requireSeats } from './reserve.js';
 
 /** Any https address, but not one that hides its real host behind a user name. */
@@ -52,11 +53,12 @@ type Limits = Pick<Config, 'bookingDaysAhead' | 'bookingMaxUpcoming'>;
 export const bookMeeting = (
   db: Database,
   limits: Limits,
-  now: Date,
+  moment: Moment,
   user: CurrentUser,
   { requestKey, ...request }: NewMeeting,
 ): Promise<Meeting> =>
   db.transaction().execute(async (trx) => {
+    const { now } = moment;
     await lockActiveUser(trx, user.id);
 
     // Before any other check: a retry must get its meeting even if it could not be booked now.
@@ -73,7 +75,7 @@ export const bookMeeting = (
         meetingId: earlier.id,
       });
     }
-    if (earlier) return readMeeting(trx, now, user, earlier.id);
+    if (earlier) return readMeeting(trx, moment, user, earlier.id);
 
     const { roomId, startAt, endAt, expectedAttendees } = request;
     requireBookingTime({ startAt, endAt, now, daysAhead: limits.bookingDaysAhead });
@@ -111,7 +113,7 @@ export const bookMeeting = (
       .execute()
       .catch(refuseBookedRoom);
     await holdDevices(trx, id, request, request.equipment);
-    return readMeeting(trx, now, user, id);
+    return readMeeting(trx, moment, user, id);
   });
 
 /** Makes one person's requests wait for each other, so that their meetings are counted right. */

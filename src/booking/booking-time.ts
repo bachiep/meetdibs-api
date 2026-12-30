@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { AppError } from '../platform/errors.js';
 
 const MINUTE = 60_000;
-const QUARTER = 15 * MINUTE;
+export const QUARTER = 15 * MINUTE;
 const HOUR = 60 * MINUTE;
 export const DAY = 24 * HOUR;
 
@@ -20,7 +20,7 @@ export interface BookingTimeProblem {
 }
 
 // Vietnam is a whole seven hours ahead all year, so its quarters are those of UTC.
-const quarterOf = (time: Date) => Math.floor(time.getTime() / QUARTER) * QUARTER;
+export const quarterOf = (time: Date) => Math.floor(time.getTime() / QUARTER) * QUARTER;
 const dayInVietnam = (time: Date) => Math.floor((time.getTime() + 7 * HOUR) / DAY);
 
 interface BookingTime {

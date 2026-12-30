@@ -54,7 +54,7 @@ export async function startMeetingApp(env: Record<string, string> = {}) {
       .send(body);
   const ok = async (method: Method, path: string, person: Person, body?: object) => {
     const response = await send(method, path, person, body);
-    expect(response.body).not.toHaveProperty('code');
+    expect(response.body).not.toHaveProperty('requestId'); // only errors have one
     expect(response.status).toBeLessThan(300);
     return response.body as unknown;
   };
@@ -73,6 +73,7 @@ export async function startMeetingApp(env: Record<string, string> = {}) {
     ok,
     refused,
     setNow: (time: string) => void (now = new Date(at(time))),
+    setTime: (time: Date) => void (now = time),
     stop: async () => {
       await owner.db.end();
       await running.stop();

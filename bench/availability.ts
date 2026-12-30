@@ -11,6 +11,7 @@ import type { Queryable } from '../src/platform/database/database.js';
 import { PlatformDatabase } from '../src/platform/database/platform-database.js';
 import { startApp, WEB } from '../test/support/app.js';
 import { COMPANY } from '../test/support/company.js';
+import { momentAt } from '../test/support/moment.js';
 import { connectOwner, PASSWORD } from '../test/support/people.js';
 
 const NOW = new Date('2026-12-28T14:03:00+07:00');
@@ -240,7 +241,7 @@ it('KT-12 reads a day of every room, and a week of one person, without the whole
   const day = await explain((db) => readRoomSchedule(db, viewer, { date: '2027-01-05' }));
   expect(day.join()).not.toMatch(/Seq Scan on (room_bookings|meetings)/);
   const week = await explain((db) =>
-    listMeetings(db, NOW, viewer, { from: '2027-01-04', to: '2027-01-10' }),
+    listMeetings(db, momentAt(NOW), viewer, { from: '2027-01-04', to: '2027-01-10' }),
   );
   expect(week.join()).not.toMatch(/Seq Scan on (room_bookings|meetings)/);
 }, 60_000);

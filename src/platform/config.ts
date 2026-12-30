@@ -11,6 +11,9 @@ const Env = z
     BEHIND_PROXY: z.stringbool().default(false),
     BOOKING_DAYS_AHEAD: z.coerce.number().int().min(1).default(90),
     BOOKING_MAX_UPCOMING: z.coerce.number().int().min(1).default(30),
+    CHECKIN_OPEN_BEFORE_MINUTES: z.coerce.number().int().min(0).max(60).default(10),
+    CHECKIN_GRACE_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
+    RUN_JOBS: z.stringbool().default(true),
   })
   .refine((env) => env.NODE_ENV !== 'production' || env.APP_URL.startsWith('https:'), {
     path: ['APP_URL'],
@@ -30,6 +33,12 @@ export abstract class Config {
   abstract readonly bookingDaysAhead: number;
   /** How many coming meetings one organizer may have. */
   abstract readonly bookingMaxUpcoming: number;
+  /** How long before the start a room can be checked in to. */
+  abstract readonly checkInOpensMinutes: number;
+  /** How long after the start it is kept for people who have not come. */
+  abstract readonly checkInGraceMinutes: number;
+  /** Whether this instance gives rooms back by itself. */
+  abstract readonly runJobs: boolean;
 }
 
 export function loadConfig(source: Record<string, string | undefined>): Config {
@@ -50,5 +59,8 @@ export function loadConfig(source: Record<string, string | undefined>): Config {
     behindProxy: env.BEHIND_PROXY,
     bookingDaysAhead: env.BOOKING_DAYS_AHEAD,
     bookingMaxUpcoming: env.BOOKING_MAX_UPCOMING,
+    checkInOpensMinutes: env.CHECKIN_OPEN_BEFORE_MINUTES,
+    checkInGraceMinutes: env.CHECKIN_GRACE_MINUTES,
+    runJobs: env.RUN_JOBS,
   };
 }
