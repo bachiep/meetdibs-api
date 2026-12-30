@@ -156,8 +156,11 @@ it('TC-2-57 TR-17 finds both overlaps through an index', async () => {
     findRooms(db, 90, NOW, {} as CurrentUser, AvailabilityQuery.parse(search(12))),
   );
   expect(plans).toHaveLength(2);
-  expect(plans[0]).toContain('equipment_bookings_no_overlap');
-  expect(plans[1]).toContain('room_bookings_no_overlap');
+  expect(plans[0]).toContain('equipment_bookings_equipment_start_idx');
+  expect(plans[1]).toContain('room_bookings_room_start_idx');
+  for (const plan of plans) {
+    expect(plan).toMatch(/Index Cond: .*start_at > .*start_at < /);
+  }
   expect(plans.join()).not.toMatch(/Seq Scan on (room|equipment)_bookings/);
 });
 

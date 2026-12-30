@@ -2,6 +2,7 @@ import { sql } from 'kysely';
 import { z } from 'zod';
 import type { Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
+import { LONGEST } from './booking-time.js';
 
 export interface EquipmentNeed {
   typeId: string;
@@ -22,10 +23,11 @@ export interface Period {
   excludeMeetingId?: string | undefined;
 }
 
-// Written like the constraints room_bookings_no_overlap and equipment_bookings_no_overlap, and so
-// are the conditions on `status` beside it, so that their indexes are used.
-export const overlaps = ({ startAt, endAt }: Period) =>
-  sql<boolean>`tstzrange(b.start_at, b.end_at, '[)') && tstzrange(${startAt}, ${endAt}, '[)')`;
+export const overlaps = ({ startAt, endAt }: Period) => {
+  // meetings_duration_check bounds the index scan. A booking ending at startAt is already free.
+  const earliest = new Date(startAt.getTime() - LONGEST);
+  return sql<boolean>`b.start_at > ${earliest} AND b.start_at < ${endAt} AND b.end_at > ${startAt}`;
+};
 
 /** The movable devices that nobody holds at that time, for searching and for booking alike. */
 export const selectFreeDevices = (db: Queryable, period: Period) =>
