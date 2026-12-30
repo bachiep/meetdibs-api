@@ -53,6 +53,7 @@ describe('API description', () => {
     );
     expect(found.sort()).toEqual([
       'get /api/v1/auth/me',
+      'get /api/v1/cancel-reasons',
       'get /api/v1/equipment',
       'get /api/v1/equipment-types',
       'get /api/v1/equipment/availability',
@@ -76,10 +77,12 @@ describe('API description', () => {
       'post /api/v1/auth/logout-all',
       'post /api/v1/equipment',
       'post /api/v1/meetings',
+      'post /api/v1/meetings/{id}/cancel',
       'post /api/v1/rooms',
       'put /api/v1/equipment/{id}/room',
       'put /api/v1/equipment/{id}/status',
       'put /api/v1/house-rules',
+      'put /api/v1/meetings/{id}/organizer',
       'put /api/v1/rooms/{id}/status',
       'put /api/v1/users/{id}/roles',
     ]);
