@@ -20,14 +20,16 @@ async function readMigrations() {
   return migrations;
 }
 
-/** Applies every pending migration in one transaction and returns the names applied. */
-export async function migrate(connectionString: string): Promise<string[]> {
+/** Upgrade tests pin an intermediate version. The CLI always applies every pending migration. */
+export async function migrate(connectionString: string, target?: string): Promise<string[]> {
   const db = new Kysely<unknown>({
     dialect: new PostgresDialect({ pool: new Pool({ connectionString, max: 1 }) }),
   });
   try {
     const migrator = new Migrator({ db, provider: { getMigrations: readMigrations } });
-    const { error, results = [] } = await migrator.migrateToLatest();
+    const { error, results = [] } = await (target
+      ? migrator.migrateTo(target)
+      : migrator.migrateToLatest());
     if (error) {
       const failed = results.find((result) => result.status === 'Error')?.migrationName;
       throw new Error(`Migration failed: ${failed ?? 'before the first file'}`, { cause: error });

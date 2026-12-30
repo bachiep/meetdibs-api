@@ -23,9 +23,16 @@ export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface Accounts {
+  created_at: Generated<Timestamp>;
+  email: string;
+  id: Generated<string>;
+}
+
 export interface AuditLogs {
   action: string;
   actor_id: string | null;
+  company_id: Generated<string>;
   created_at: Generated<Timestamp>;
   details: Generated<Json>;
   id: Generated<string>;
@@ -40,7 +47,24 @@ export interface CancelReasons {
   status: Generated<string>;
 }
 
+export interface Companies {
+  approved_at: Timestamp | null;
+  closed_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  id: Generated<string>;
+  max_rooms: Generated<number>;
+  max_users: Generated<number>;
+  name: string;
+  owner_id: string | null;
+  rejected_at: Timestamp | null;
+  status: Generated<string>;
+  status_before_close: string | null;
+  suspended_at: Timestamp | null;
+  updated_at: Generated<Timestamp>;
+}
+
 export interface Departments {
+  company_id: Generated<string>;
   created_at: Generated<Timestamp>;
   id: Generated<string>;
   name: string;
@@ -51,6 +75,7 @@ export interface Departments {
 export interface Equipment {
   asset_code: string;
   brand: string | null;
+  company_id: Generated<string>;
   created_at: Generated<Timestamp>;
   equipment_type_id: string;
   fixed_room_id: string | null;
@@ -63,6 +88,7 @@ export interface Equipment {
 }
 
 export interface EquipmentBookings {
+  company_id: Generated<string>;
   created_at: Generated<Timestamp>;
   end_at: Timestamp;
   equipment_id: string;
@@ -75,12 +101,14 @@ export interface EquipmentBookings {
 
 export interface EquipmentTypes {
   code: string;
+  company_id: Generated<string>;
   guide: string | null;
   id: Generated<string>;
   name: string;
 }
 
 export interface HouseRules {
+  company_id: Generated<string>;
   content: string;
   id: Generated<number>;
   updated_at: Generated<Timestamp>;
@@ -88,6 +116,7 @@ export interface HouseRules {
 }
 
 export interface MeetingParticipants {
+  company_id: Generated<string>;
   invited_at: Generated<Timestamp>;
   meeting_id: string;
   responded_at: Timestamp | null;
@@ -100,6 +129,7 @@ export interface Meetings {
   cancel_reason_id: string | null;
   cancelled_at: Timestamp | null;
   cancelled_by: string | null;
+  company_id: Generated<string>;
   created_at: Generated<Timestamp>;
   description: string | null;
   end_at: Timestamp;
@@ -119,6 +149,7 @@ export interface Meetings {
 export interface Notifications {
   attempts: Generated<number>;
   channel: Generated<string>;
+  company_id: Generated<string>;
   created_at: Generated<Timestamp>;
   dedupe_key: string;
   id: Generated<string>;
@@ -142,6 +173,7 @@ export interface RoomBookings {
   checked_in_at: Timestamp | null;
   checked_in_by: string | null;
   checked_out_at: Timestamp | null;
+  company_id: Generated<string>;
   created_at: Generated<Timestamp>;
   end_at: Timestamp;
   id: Generated<string>;
@@ -156,6 +188,7 @@ export interface RoomBookings {
 export interface Rooms {
   capacity: number;
   check_in_code: Generated<string>;
+  company_id: Generated<string>;
   created_at: Generated<Timestamp>;
   description: string | null;
   id: Generated<string>;
@@ -181,6 +214,7 @@ export interface UserCredentials {
 }
 
 export interface UserRoles {
+  company_id: Generated<string>;
   granted_at: Generated<Timestamp>;
   granted_by: string | null;
   role_id: string;
@@ -188,7 +222,9 @@ export interface UserRoles {
 }
 
 export interface Users {
+  account_id: string | null;
   anonymized_at: Timestamp | null;
+  company_id: Generated<string>;
   created_at: Generated<Timestamp>;
   deactivated_at: Timestamp | null;
   department_id: string | null;
@@ -200,8 +236,10 @@ export interface Users {
 }
 
 export interface DB {
+  accounts: Accounts;
   audit_logs: AuditLogs;
   cancel_reasons: CancelReasons;
+  companies: Companies;
   departments: Departments;
   equipment: Equipment;
   equipment_bookings: EquipmentBookings;
