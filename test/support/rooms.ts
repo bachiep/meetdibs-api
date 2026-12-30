@@ -42,7 +42,8 @@ export async function addDevice(db: Client, { type, code, roomId, status = 'ACTI
   );
   const { rows } = await db.query<{ id: string }>(
     `INSERT INTO equipment (equipment_type_id, asset_code, name, fixed_room_id, status)
-     SELECT id, $2, $2, $3, $4 FROM equipment_types WHERE name = $1 RETURNING id`,
+     SELECT id, $2, $2, $3, $4 FROM equipment_types
+     WHERE name = $1 AND company_id = current_setting('app.company_id')::uuid RETURNING id`,
     [type, code, roomId ?? null, status],
   );
   return rows[0]!.id;
