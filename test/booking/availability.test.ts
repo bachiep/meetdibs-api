@@ -276,6 +276,26 @@ describe('US-07 finding a free room', () => {
     expect(await find('10:00', '11:00', 5, need('Webcam', 2))).toHaveLength(4);
   });
 
+  it('TC-2-43 TC-2-54 keeps the room and webcam until the end of an eight-hour meeting', async () => {
+    await addMeeting(owner.db, {
+      organizerId: binh.id,
+      roomId: rooms.hoaMai.id,
+      start: '2026-12-29 20:00',
+      end: '2026-12-30 04:00',
+      expected: 6,
+      deviceIds: [w1],
+    });
+
+    const lastSlot = '2026-12-30 03:45';
+    const end = '2026-12-30 04:00';
+    const after = '2026-12-30 04:15';
+    const both = need('Webcam', 2);
+    expect(await find('19:45', '20:00', 5, both)).toContain('Hoa Mai');
+    expect(await find(lastSlot, after, 5)).toEqual(['Hoa Lan', 'Hoa Sen', 'Hoa Cúc']);
+    expect(await find(lastSlot, after, 5, both)).toBe('NO_EQUIPMENT');
+    expect(await find(end, after, 5, both)).toContain('Hoa Mai');
+  });
+
   it('TC-2-54 AC-US26-04 a cancelled meeting gives its devices back', async () => {
     await owner.db.query("UPDATE equipment_bookings SET status = 'RELEASED'");
     expect(await find('09:00', '10:00', 5, need('Webcam', 2))).toHaveLength(3);
