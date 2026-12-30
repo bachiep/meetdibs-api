@@ -103,6 +103,26 @@ npm run db:types:check
 Đổi migration thì chạy `npm run db:types` để sinh lại kiểu dữ liệu.
 Thêm hoặc đổi API thì chạy `npm run openapi` để sinh lại `openapi.json`, rồi cập nhật bản chép ở repo `meetdibs-web`.
 
+## Triển khai
+
+Push vào `main` thì CI build image ARM64 và đẩy lên `ghcr.io`, nhãn là mã commit. Hai repo triển khai riêng: đổi cả hai thì API trước, web sau.
+
+Trên máy chủ cần Docker, một bản chép của repo này và một thư mục riêng chứa `.env` theo mẫu `.env.production.example`. Rồi chạy:
+
+```sh
+export MEETDIBS_DIR=<thư mục đó>
+docker/deploy.sh api <mã commit>   # sao lưu, đọc thử bản sao lưu, migration, đổi image, kiểm tra
+docker/deploy.sh web <mã commit>
+docker/deploy.sh rollback          # về bản ngay trước
+docker compose --env-file "$MEETDIBS_DIR/.env" --env-file "$MEETDIBS_DIR/current" -f compose.production.yaml exec api node dist/cli/create-admin.js
+```
+
+- Lỗi ở bước nào thì dừng ở bước đó và tự quay về image đang chạy trước đó. Không chạy ngược migration, nên migration mới phải chạy được với code liền trước.
+- Muốn về bản cũ hơn thì chạy `deploy.sh` với mã commit của bản đó.
+- Chỉ `web` mở cổng, và chỉ trong máy. Nginx của máy chủ phải tự đặt header `X-Real-IP`, ghi đè cái người dùng gửi, vì API đếm số lần sai mật khẩu theo địa chỉ này.
+- Bản sao lưu trước mỗi lần triển khai nằm trong `$MEETDIBS_DIR/backups`, chưa tự xóa.
+- Thử cả quy trình trên máy Linux có Docker: `docker/deploy-test.sh <image API> <image web>`.
+
 ## Nâng cấp
 
 ### Từ bản một công ty lên bản nhiều công ty (migration `0009`)

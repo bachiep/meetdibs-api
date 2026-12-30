@@ -1,0 +1,87 @@
+# The whole system on the server. Do not start it by hand: docker/deploy.sh picks the images.
+# Only `web` can be reached, and only from the machine itself.
+name: meetdibs-production
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: '5' }
+
+services:
+  db:
+    <<: *service
+    image: postgres:18.7
+    mem_limit: 512m
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
+      OWNER_PASSWORD: ${OWNER_PASSWORD:?}
+      APP_PASSWORD: ${APP_PASSWORD:?}
+      PLATFORM_PASSWORD: ${PLATFORM_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql
+      - ./docker/postgres/init.sh:/docker-entrypoint-initdb.d/init.sh:ro
+    healthcheck:
+      # The init phase only listens on the socket, so checking TCP waits until init has finished.
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'meetdibs']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  # Only runs when deploy.sh asks for it.
+  migrate:
+    image: ${API_IMAGE:-none}
+    profiles: [migrate]
+    command: ['node', 'dist/cli/migrate.js']
+    environment:
+      MIGRATION_DATABASE_URL: postgresql://meetdibs_owner:${OWNER_PASSWORD:?}@db:5432/meetdibs
+
+  api:
+    <<: *service
+    image: ${API_IMAGE:-none}
+    mem_limit: 512m
+    environment:
+      NODE_ENV: production
+      APP_URL: ${APP_URL:?}
+      BEHIND_PROXY: 'true'
+      DATABASE_URL: postgresql://meetdibs_app:${APP_PASSWORD:?}@db:5432/meetdibs
+      PLATFORM_DATABASE_URL: postgresql://meetdibs_platform:${PLATFORM_PASSWORD:?}@db:5432/meetdibs
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/health/ready').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  web:
+    <<: *service
+    image: ${WEB_IMAGE:-none}
+    mem_limit: 128m
+    ports:
+      - '127.0.0.1:${WEB_PORT:?}:8080'
+    configs:
+      - source: real_ip
+        target: /etc/nginx/conf.d/real-ip.conf
+    healthcheck:
+      test: ['CMD', 'curl', '-fsS', '-o', '/dev/null', 'http://127.0.0.1:8080/']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+configs:
+  # The server's own Nginx says who the visitor is, always replacing what the visitor sent. Its
+  # requests arrive from the address Docker gives the machine, which is a private one.
+  real_ip:
+    content: |
+      set_real_ip_from 10.0.0.0/8;
+      set_real_ip_from 172.16.0.0/12;
+      set_real_ip_from 192.168.0.0/16;
+      real_ip_header X-Real-IP;
+
+volumes:
+  pgdata:
