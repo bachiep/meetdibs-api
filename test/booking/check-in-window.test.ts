@@ -21,10 +21,11 @@ const times = (...list: string[]) => list.map((time) => new Date(at(time)).toISO
 describe('BR-03 BR-04 BR-21 when a room can be checked in to', () => {
   it.each([
     ['14:10', '15:00', '14:25'],
+    ['14:14', '15:00', '14:29'],
     ['14:14', '14:15', '14:15'],
     [YESTERDAY, '14:15', '14:15'],
     [YESTERDAY, '15:00', '14:15'],
-  ])('TC-5-05 AC-KT04-06 booked at %s, until %s: until %s', (booked, end, deadline) => {
+  ])('TC-5-05 TC-3-74 AC-KT04-06 booked at %s, until %s: until %s', (booked, end, deadline) => {
     expect(window(booking(booked, '14:00', end), moment('13:00'))).toEqual(
       times('13:50', deadline),
     );
