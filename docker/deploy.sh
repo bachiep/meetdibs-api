@@ -29,7 +29,8 @@ image() { # state file, service
 name() { [ "$1" = api ] && echo API_IMAGE || echo WEB_IMAGE; }
 
 start() { # state file, service
-  compose "$1" up -d --no-deps --wait --wait-timeout "$wait" "$2"
+  # Always a new container: the API counts wrong passwords in memory, and the check below uses them up.
+  compose "$1" up -d --no-deps --force-recreate --wait --wait-timeout "$wait" "$2"
 }
 web_reaches_api() {
   url=http://127.0.0.1:$(sed -n 's/^WEB_PORT=//p' "$dir/.env")
