@@ -68,7 +68,7 @@ docker compose up -d --build --wait
 docker compose exec api node dist/cli/create-admin.js
 ```
 
-API ở http://localhost:3000. Lệnh thứ hai hỏi tên công ty và thông tin chủ công ty, chỉ cần chạy một lần.
+API ở http://localhost:3000. Lệnh thứ hai hỏi tên công ty và thông tin chủ công ty, chỉ cần chạy một lần. Thêm người vào công ty thì chạy `docker compose exec api node dist/cli/create-user.js`, trả lời câu hỏi tương tự.
 Muốn dùng trên trình duyệt thì chạy tiếp repo `meetdibs-web`, rồi mở http://localhost:8080.
 
 Muốn có sẵn phòng, người dùng và lịch họp giả để thử (không chạy được khi `NODE_ENV=production`):
