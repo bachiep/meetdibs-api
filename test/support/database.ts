@@ -19,10 +19,10 @@ export async function asAdmin(...statements: string[]) {
 }
 
 /** A private copy of the migrated database, so test files can commit without seeing each other. */
-export async function createTestDatabase() {
+export async function createTestDatabase(template: typeof TEMPLATE | 'template0' = TEMPLATE) {
   const name = `test_${randomBytes(6).toString('hex')}`;
   await asAdmin(
-    `CREATE DATABASE ${name} TEMPLATE ${TEMPLATE} OWNER meetdibs_owner`,
+    `CREATE DATABASE ${name} TEMPLATE ${template} OWNER meetdibs_owner`,
     `GRANT CONNECT ON DATABASE ${name} TO meetdibs_app`,
   );
   return {
