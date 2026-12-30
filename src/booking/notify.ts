@@ -6,7 +6,8 @@ type NoticeType =
   | 'MEETING_CANCELLED'
   | 'MEETING_CANCELLED_BY_ADMIN'
   | 'ORGANIZER_ASSIGNED'
-  | 'ORGANIZER_REMOVED';
+  | 'ORGANIZER_REMOVED'
+  | 'ROOM_RELEASED';
 
 interface Notice {
   type: NoticeType;

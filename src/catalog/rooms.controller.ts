@@ -1,4 +1,14 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { z } from 'zod';
 import { CompanyDb, SignedInUser } from '../identity/access.guard.js';
 import type { CurrentUser } from '../identity/sessions.js';
@@ -9,10 +19,13 @@ import { PageQuery } from '../platform/http/page.js';
 import { ZodPipe } from '../platform/http/zod.pipe.js';
 import {
   addRoom,
+  changeCheckInCode,
   changeRoom,
+  CheckInCode,
   getRoom,
   listRooms,
   NewRoom,
+  readCheckInCode,
   Room,
   RoomChanges,
   RoomList,
@@ -59,5 +72,24 @@ export class RoomsController {
     @Body(new ZodPipe(RoomChanges)) input: RoomChanges,
   ) {
     return changeRoom(db, id, input);
+  }
+
+  @Get(':id/check-in-code')
+  @Access(['ADMIN'])
+  @Returns(CheckInCode)
+  code(@CompanyDb() db: Database, @Param('id', new ZodPipe(z.uuid())) id: string) {
+    return readCheckInCode(db, id);
+  }
+
+  @Post(':id/check-in-code')
+  @HttpCode(HttpStatus.OK)
+  @Access(['ADMIN'])
+  @Returns(CheckInCode)
+  changeCode(
+    @CompanyDb() db: Database,
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @SignedInUser() user: CurrentUser,
+  ) {
+    return changeCheckInCode(db, user.id, id);
   }
 }

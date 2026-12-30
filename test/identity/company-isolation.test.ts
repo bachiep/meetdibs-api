@@ -24,6 +24,10 @@ interface Ids {
   heldDevice: string;
   meeting: string;
   person: string;
+  /** Of the caller, in `room`, ready to be checked in to. */
+  waiting: string;
+  /** Of the caller, checked in. */
+  running: string;
 }
 interface Call {
   path: string;
@@ -35,6 +39,8 @@ interface Call {
 const SHARED_REASON = { id: '' };
 const SHARED_FIELDS = ['requestKey', 'reasonId'];
 const SHARED_ANSWERS = ['get /cancel-reasons'];
+/** Their answer names nothing but an id. */
+const ID_ANSWERS = ['get /rooms/{id}/check-in-code'];
 
 /**
  * Every endpoint, with a call that works when all the ids belong to the caller's company. The tests
@@ -90,7 +96,10 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
   'get /equipment/{id}/upcoming-bookings': ({ heldDevice }) => ({
     path: `equipment/${heldDevice}/upcoming-bookings`,
   }),
-  'get /equipment/availability': () => ({ path: 'equipment/availability', query: HOUR }),
+  'get /equipment/availability': ({ meeting }) => ({
+    path: 'equipment/availability',
+    query: { ...HOUR, excludeMeetingId: meeting },
+  }),
   'get /house-rules': () => ({ path: 'house-rules' }),
   'put /house-rules': () => ({ path: 'house-rules', body: { content: 'Giữ yên lặng.' } }),
   'get /meetings': () => ({
@@ -98,6 +107,13 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
     query: { from: '2026-12-29', to: '2026-12-29' },
   }),
   'get /meetings/{id}': ({ meeting }) => ({ path: `meetings/${meeting}` }),
+  'get /rooms/{id}/check-in-code': ({ room }) => ({ path: `rooms/${room}/check-in-code` }),
+  'post /rooms/{id}/check-in-code': ({ room }) => ({ path: `rooms/${room}/check-in-code` }),
+  'post /rooms/{id}/check-in': ({ room, waiting }) => ({
+    path: `rooms/${room}/check-in`,
+    body: { code: `code-${room}`, meetingId: waiting },
+  }),
+  'post /meetings/{id}/check-out': ({ running: id }) => ({ path: `meetings/${id}/check-out` }),
   'get /cancel-reasons': () => ({ path: 'cancel-reasons' }),
   'post /meetings/{id}/cancel': ({ meeting }) => ({
     path: `meetings/${meeting}/cancel`,
@@ -150,6 +166,8 @@ function idsIn(name: string): (keyof Ids)[] {
     heldDevice: 'heldDevice',
     meeting: 'meeting',
     person: 'person',
+    waiting: 'waiting',
+    running: 'running',
   };
   const text = (changed: Partial<Ids>) => JSON.stringify(CALLS[name]!({ ...ids, ...changed }, ''));
   return (Object.keys(ids) as (keyof Ids)[]).filter((key) => text({ [key]: 'x' }) !== text({}));
@@ -220,7 +238,26 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       expected: 4,
       deviceIds: [devices[0]!],
     });
+    // Known in advance, and gone with the room when a test names a room of the other company.
+    await db.query(`UPDATE rooms SET check_in_code = 'code-' || id WHERE company_id = $1`, [id]);
+    const later = await addRoom(db, { name: 'Hoa Lan', capacity: 8 });
+    const today = { organizerId: ownerId, title: text('Họp nay'), expected: 2 };
+    const waiting = await addMeeting(db, {
+      ...today,
+      roomId: room.id,
+      start: '2026-12-28 14:00',
+      end: '2026-12-28 15:00',
+    });
+    const running = await addMeeting(db, {
+      ...today,
+      roomId: later.id,
+      start: '2026-12-28 14:00',
+      end: '2026-12-28 15:00',
+      status: 'CHECKED_IN',
+    });
     const ids: Ids = {
+      waiting,
+      running,
       room: room.id,
       type: rows[0]!.id,
       device: devices[1]!,
@@ -344,7 +381,9 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
     // The call is a real one: with the same ids Giang gets through.
     const giang = await call(name, build(theirs.ids, theirs.staff.email), b.cookie, b.id);
     expect(giang.status).toBeLessThan(300);
-    if (reads && !SHARED_ANSWERS.includes(name)) expect(leaks(giang)).toContain(MARK);
+    if (reads && !SHARED_ANSWERS.includes(name)) {
+      expect(leaks(giang)).toContain(ID_ANSWERS.includes(name) ? theirs.ids.room : MARK);
+    }
   });
 
   it('TC-N1-03 books nothing in a room of another company', async () => {

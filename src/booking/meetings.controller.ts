@@ -13,7 +13,6 @@ import {
 import { z } from 'zod';
 import { CompanyDb, SignedInUser } from '../identity/access.guard.js';
 import type { CurrentUser } from '../identity/sessions.js';
-import { Clock } from '../platform/clock.js';
 import { Config } from '../platform/config.js';
 import type { Database } from '../platform/database/database.js';
 import { Access } from '../platform/http/access.js';
@@ -24,13 +23,14 @@ import { cancelMeeting, Cancellation, CancelReasons, listCancelReasons } from '.
 import { changeMeeting, MeetingChanges } from './change-meeting.js';
 import { changeOrganizer, NewOrganizer } from './change-organizer.js';
 import { listMeetings, Meeting, MeetingList, MeetingsQuery, readMeeting } from './meetings.js';
+import { Moments } from './moment.js';
 
 @Controller('meetings')
 @Access('SIGNED_IN')
 export class MeetingsController {
   constructor(
     private readonly config: Config,
-    private readonly clock: Clock,
+    private readonly moments: Moments,
   ) {}
 
   @Get()
@@ -40,7 +40,7 @@ export class MeetingsController {
     @Query(new ZodPipe(MeetingsQuery)) query: MeetingsQuery,
     @SignedInUser() user: CurrentUser,
   ) {
-    return listMeetings(db, this.clock.now(), user, query);
+    return listMeetings(db, this.moments.current(), user, query);
   }
 
   @Get(':id')
@@ -50,7 +50,7 @@ export class MeetingsController {
     @Param('id', new ZodPipe(z.uuid())) id: string,
     @SignedInUser() user: CurrentUser,
   ) {
-    return readMeeting(db, this.clock.now(), user, id);
+    return readMeeting(db, this.moments.current(), user, id);
   }
 
   @Post()
@@ -61,7 +61,7 @@ export class MeetingsController {
     @Body(new ZodPipe(NewMeeting)) input: NewMeeting,
     @SignedInUser() user: CurrentUser,
   ) {
-    return bookMeeting(db, this.config, this.clock.now(), user, input);
+    return bookMeeting(db, this.config, this.moments.current(), user, input);
   }
 
   @Patch(':id')
@@ -73,7 +73,7 @@ export class MeetingsController {
     @Body(new ZodPipe(MeetingChanges)) changes: MeetingChanges,
     @SignedInUser() user: CurrentUser,
   ) {
-    return changeMeeting(db, this.config, this.clock.now(), user, id, changes);
+    return changeMeeting(db, this.config, this.moments.current(), user, id, changes);
   }
 
   @Post(':id/cancel')
@@ -86,7 +86,7 @@ export class MeetingsController {
     @Body(new ZodPipe(Cancellation)) cancellation: Cancellation,
     @SignedInUser() user: CurrentUser,
   ) {
-    return cancelMeeting(db, this.clock.now(), user, id, cancellation);
+    return cancelMeeting(db, this.moments.current(), user, id, cancellation);
   }
 
   @Put(':id/organizer')
@@ -98,7 +98,7 @@ export class MeetingsController {
     @Body(new ZodPipe(NewOrganizer)) organizer: NewOrganizer,
     @SignedInUser() user: CurrentUser,
   ) {
-    return changeOrganizer(db, this.clock.now(), user, id, organizer);
+    return changeOrganizer(db, this.moments.current(), user, id, organizer);
   }
 }
 

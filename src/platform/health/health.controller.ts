@@ -1,6 +1,8 @@
 import { Controller, Get, HttpStatus, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { sql } from 'kysely';
+import { Clock } from '../clock.js';
+import { Heartbeat } from '../heartbeat.js';
 import { Access } from '../http/access.js';
 import { CompanyDatabases } from '../database/company-databases.js';
 import { PlatformDatabase } from '../database/platform-database.js';
@@ -13,6 +15,8 @@ export class HealthController {
   constructor(
     private readonly companies: CompanyDatabases,
     private readonly platform: PlatformDatabase,
+    private readonly clock: Clock,
+    private readonly heartbeat: Heartbeat,
   ) {}
 
   @Get('live')
@@ -27,10 +31,11 @@ export class HealthController {
       await Promise.all(
         [this.companies.open(NO_COMPANY), this.platform].map((db) => sql`SELECT 1`.execute(db)),
       );
-      return { status: 'ok' };
+      if (!this.heartbeat.isLate(this.clock.now())) return { status: 'ok' };
     } catch {
-      response.status(HttpStatus.SERVICE_UNAVAILABLE);
-      return { status: 'unavailable' };
+      // Said below, without the reason: anyone may ask.
     }
+    response.status(HttpStatus.SERVICE_UNAVAILABLE);
+    return { status: 'unavailable' };
   }
 }

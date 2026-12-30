@@ -105,7 +105,7 @@ async function countFreeDevices(db: Queryable, query: AvailabilityQuery): Promis
 }
 
 /** Says the same whether the meeting is not theirs or does not exist. */
-async function requireOwnMeeting(db: Queryable, user: CurrentUser, id: string) {
+export async function requireOwnMeeting(db: Queryable, user: CurrentUser, id: string) {
   const meeting = await db
     .selectFrom('meetings')
     .select('organizer_id')

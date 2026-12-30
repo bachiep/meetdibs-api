@@ -10,6 +10,7 @@ import { requireBookingTime } from './booking-time.js';
 import type { EquipmentNeed } from './free-devices.js';
 import type { MeetingState } from './meeting-state.js';
 import { readMeeting, type Meeting } from './meetings.js';
+import type { Moment } from './moment.js';
 import { guestsToTell, notify } from './notify.js';
 import {
   holdDevices,
@@ -45,13 +46,13 @@ export const isFinished = ({ state }: Meeting) => FINISHED.includes(state);
 /** Locks a meeting for a change by its organizer or an administrator, then reads it. */
 export async function lockOwnMeeting(
   trx: Queryable,
-  now: Date,
+  moment: Moment,
   user: CurrentUser,
   id: string,
 ): Promise<Meeting> {
   // In two steps: read together with the lock, the booking could be older than the meeting.
   await trx.selectFrom('meetings').select('id').where('id', '=', id).forNoKeyUpdate().execute();
-  const meeting = await readMeeting(trx, now, user, id);
+  const meeting = await readMeeting(trx, moment, user, id);
   if (meeting.organizer.id !== user.id && !user.roles.includes('ADMIN')) {
     throw new AppError('FORBIDDEN', 'Chỉ người tổ chức mới làm được việc này.');
   }
@@ -71,13 +72,14 @@ export const wrongState = ({ state }: Meeting, message: string) =>
 export const changeMeeting = (
   db: Database,
   { bookingDaysAhead: daysAhead }: Pick<Config, 'bookingDaysAhead'>,
-  now: Date,
+  moment: Moment,
   user: CurrentUser,
   id: string,
   { version, ...changes }: MeetingChanges,
 ): Promise<Meeting> =>
   db.transaction().execute(async (trx) => {
-    const old = await lockOwnMeeting(trx, now, user, id);
+    const { now } = moment;
+    const old = await lockOwnMeeting(trx, moment, user, id);
     requireVersion(old, version);
     if (isFinished(old)) throw wrongState(old, 'Cuộc họp này không còn sửa được.');
 
@@ -192,7 +194,7 @@ export const changeMeeting = (
         details: { fields },
       });
     }
-    return readMeeting(trx, now, user, id);
+    return readMeeting(trx, moment, user, id);
   });
 
 function countByType(equipment: Meeting['equipment']): EquipmentNeed[] {

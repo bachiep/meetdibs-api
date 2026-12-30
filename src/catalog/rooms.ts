@@ -2,7 +2,8 @@ import { sql } from 'kysely';
 import { jsonArrayFrom } from 'kysely/helpers/postgres';
 import { DatabaseError } from 'pg';
 import { z } from 'zod';
-import type { Queryable } from '../platform/database/database.js';
+import { recordAudit } from '../identity/audit-log.js';
+import type { Database, Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
 import type { PageQuery } from '../platform/http/page.js';
 
@@ -125,6 +126,39 @@ export async function changeRoom(db: Queryable, id: string, changes: RoomChanges
   if (!changed) throw noSuchRoom();
   return getRoom(db, { seesRetired: true }, id);
 }
+
+export const CheckInCode = z.strictObject({ code: z.string() });
+
+/** For administrators only, to print it. */
+export async function readCheckInCode(db: Queryable, id: string) {
+  const room = await db
+    .selectFrom('rooms')
+    .select('check_in_code as code')
+    .where('id', '=', id)
+    .executeTakeFirst();
+  if (!room) throw noSuchRoom();
+  return room;
+}
+
+/** From now on the printed code no longer works. */
+export const changeCheckInCode = (db: Database, actorId: string, id: string) =>
+  db.transaction().execute(async (trx) => {
+    const room = await trx
+      .updateTable('rooms')
+      .set({ check_in_code: sql`DEFAULT`, updated_at: sql`now()` })
+      .where('id', '=', id)
+      .returning('check_in_code as code')
+      .executeTakeFirst();
+    if (!room) throw noSuchRoom();
+    await recordAudit(trx, {
+      actorId,
+      action: 'CHECK_IN_CODE_CHANGED',
+      targetType: 'ROOM',
+      targetId: id,
+      details: {},
+    });
+    return room;
+  });
 
 /** Only for `booking`, which locks the room and looks at its schedule first. */
 export async function saveRoomStatus(trx: Queryable, id: string, status: ResourceStatus) {

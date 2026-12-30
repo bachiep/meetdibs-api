@@ -6,6 +6,8 @@ interface Meeting {
   /** Vietnam time, for example `2026-12-29 09:00`. */
   start: string;
   end: string;
+  /** When the room was taken; a day before it starts unless said. */
+  booked?: string;
   expected: number;
   title?: string;
   url?: string;
@@ -32,11 +34,12 @@ export async function addMeeting(db: Client, meeting: Meeting) {
   const id = rows[0]!.id;
   await db.query(
     `INSERT INTO room_bookings (meeting_id, room_id, start_at, end_at, status,
-                                checked_in_at, checked_in_by, released_at)
+                                checked_in_at, checked_in_by, released_at, created_at)
      SELECT $1, $2, $3, $4, $5::text, CASE WHEN $5::text = 'CHECKED_IN' THEN now() END,
             CASE WHEN $5::text = 'CHECKED_IN' THEN $6::uuid END,
-            CASE WHEN $5::text = 'CANCELLED' THEN now() END`,
-    [id, roomId, ...times, status, organizerId],
+            CASE WHEN $5::text = 'CANCELLED' THEN now() END,
+            coalesce($7::timestamptz, $3::timestamptz - interval '1 day')`,
+    [id, roomId, ...times, status, organizerId, meeting.booked ? `${meeting.booked}+07` : null],
   );
   await db.query(
     `INSERT INTO equipment_bookings (meeting_id, equipment_id, start_at, end_at, status)
