@@ -77,8 +77,8 @@ describe('US-13 which devices are free', () => {
   it('TC-4-27 AC-US02-01 counts what the meeting being changed holds as free, for its owner', async () => {
     const own = { excludeMeetingId: m1 };
     for (const cookie of [binh.cookie, an]) {
-      const { body } = await ask('09:30', '10:30', cookie, own).expect(200);
-      const { types } = body as EquipmentAvailability;
+      const response = await ask('09:30', '10:30', cookie, own).expect(200);
+      const { types } = response.body as EquipmentAvailability;
       expect(types.find(({ name }) => name === 'Webcam')?.free).toBe(2);
     }
     await ask('09:30', '10:30', chi, own).expect(404);
