@@ -96,7 +96,10 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
   'get /equipment/{id}/upcoming-bookings': ({ heldDevice }) => ({
     path: `equipment/${heldDevice}/upcoming-bookings`,
   }),
-  'get /equipment/availability': () => ({ path: 'equipment/availability', query: HOUR }),
+  'get /equipment/availability': ({ meeting }) => ({
+    path: 'equipment/availability',
+    query: { ...HOUR, excludeMeetingId: meeting },
+  }),
   'get /house-rules': () => ({ path: 'house-rules' }),
   'put /house-rules': () => ({ path: 'house-rules', body: { content: 'Giữ yên lặng.' } }),
   'get /meetings': () => ({

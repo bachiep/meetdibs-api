@@ -25,10 +25,14 @@ describe('US-13 which devices are free', () => {
     return { id, email, cookie: `session=${token}` };
   };
   /** Times are Vietnam time on D, 29/12/2026. */
-  const ask = (start: string, end: string, cookie: string) =>
+  const ask = (start: string, end: string, cookie: string, more: object = {}) =>
     api(running.server)
       .get('/api/v1/equipment/availability')
-      .query({ startAt: `2026-12-29T${start}:00+07:00`, endAt: `2026-12-29T${end}:00+07:00` })
+      .query({
+        startAt: `2026-12-29T${start}:00+07:00`,
+        endAt: `2026-12-29T${end}:00+07:00`,
+        ...more,
+      })
       .set('Cookie', cookie);
   const see = async (start: string, end: string, cookie: string) => {
     const response = await ask(start, end, cookie).expect(200);
@@ -41,6 +45,7 @@ describe('US-13 which devices are free', () => {
   };
 
   let email: string;
+  let m1: string;
   beforeAll(async () => {
     running = await startApp({ clock: { now: () => now } });
     owner = await connectOwner(running.database.url('meetdibs_owner'));
@@ -58,7 +63,7 @@ describe('US-13 which devices are free', () => {
     const w1 = await addDevice(owner.db, { type: 'Webcam', code: 'W1' });
     await addDevice(owner.db, { type: 'Webcam', code: 'W2' });
     await addDevice(owner.db, { type: 'Máy chiếu', code: 'P1' });
-    await addMeeting(owner.db, {
+    m1 = await addMeeting(owner.db, {
       organizerId: binh.id,
       roomId: rooms.hoaMai.id,
       title: 'Bàn chuyện mật',
@@ -67,6 +72,16 @@ describe('US-13 which devices are free', () => {
       expected: 6,
       deviceIds: [w1],
     });
+  });
+
+  it('TC-4-27 AC-US02-01 counts what the meeting being changed holds as free, for its owner', async () => {
+    const own = { excludeMeetingId: m1 };
+    for (const cookie of [binh.cookie, an]) {
+      const { body } = await ask('09:30', '10:30', cookie, own).expect(200);
+      const { types } = body as EquipmentAvailability;
+      expect(types.find(({ name }) => name === 'Webcam')?.free).toBe(2);
+    }
+    await ask('09:30', '10:30', chi, own).expect(404);
   });
 
   it('TC-3-39 AC-US13-01 counts by type, and shows each device to administrators only', async () => {

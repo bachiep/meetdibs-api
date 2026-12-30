@@ -1,10 +1,16 @@
 import { z } from 'zod';
 import type { CurrentUser } from '../identity/sessions.js';
 import type { Queryable } from '../platform/database/database.js';
+import { requireOwnMeeting } from './availability.js';
 import { requireBookingTime, Time } from './booking-time.js';
 import { selectFreeDevices } from './free-devices.js';
 
-export const EquipmentAvailabilityQuery = z.strictObject({ startAt: Time, endAt: Time });
+export const EquipmentAvailabilityQuery = z.strictObject({
+  startAt: Time,
+  endAt: Time,
+  /** The meeting being changed: what it holds counts as free. */
+  excludeMeetingId: z.uuid().optional(),
+});
 export type EquipmentAvailabilityQuery = z.infer<typeof EquipmentAvailabilityQuery>;
 
 export const EquipmentAvailability = z.strictObject({
@@ -32,6 +38,7 @@ export async function findEquipment(
   period: EquipmentAvailabilityQuery,
 ): Promise<EquipmentAvailability> {
   requireBookingTime({ ...period, now, daysAhead });
+  if (period.excludeMeetingId) await requireOwnMeeting(db, user, period.excludeMeetingId);
   const types = await db
     .selectFrom('equipment_types')
     .select(['id', 'name'])
