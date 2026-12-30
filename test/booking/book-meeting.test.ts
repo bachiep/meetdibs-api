@@ -520,9 +520,9 @@ describe('booking a meeting', () => {
       });
       const meeting = await book(body);
       expect(meeting.equipment).toEqual([
-        { type: 'Máy chiếu', assetCode: 'P1', name: 'P1' },
-        { type: 'Webcam', assetCode: 'W1', name: 'W1' },
-        { type: 'Webcam', assetCode: 'W2', name: 'W2' },
+        { ...typeOf('Máy chiếu'), assetCode: 'P1', name: 'P1' },
+        { ...typeOf('Webcam'), assetCode: 'W1', name: 'W1' },
+        { ...typeOf('Webcam'), assetCode: 'W2', name: 'W2' },
       ]);
       expect(await written()).toEqual([1, 1, 3, 0]);
       expect(await book(body)).toEqual(meeting);
