@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Put,
+  Query,
+} from '@nestjs/common';
 import { z } from 'zod';
 import { CompanyDb, SignedInUser } from '../identity/access.guard.js';
 import type { CurrentUser } from '../identity/sessions.js';
@@ -9,7 +20,9 @@ import { Access } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
 import { ZodPipe } from '../platform/http/zod.pipe.js';
 import { bookMeeting, NewMeeting } from './book-meeting.js';
+import { cancelMeeting, Cancellation, CancelReasons, listCancelReasons } from './cancel-meeting.js';
 import { changeMeeting, MeetingChanges } from './change-meeting.js';
+import { changeOrganizer, NewOrganizer } from './change-organizer.js';
 import { listMeetings, Meeting, MeetingList, MeetingsQuery, readMeeting } from './meetings.js';
 
 @Controller('meetings')
@@ -61,5 +74,40 @@ export class MeetingsController {
     @SignedInUser() user: CurrentUser,
   ) {
     return changeMeeting(db, this.config, this.clock.now(), user, id, changes);
+  }
+
+  @Post(':id/cancel')
+  @HttpCode(HttpStatus.OK)
+  @Access(['ORGANIZER', 'ADMIN'])
+  @Returns(Meeting)
+  cancel(
+    @CompanyDb() db: Database,
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @Body(new ZodPipe(Cancellation)) cancellation: Cancellation,
+    @SignedInUser() user: CurrentUser,
+  ) {
+    return cancelMeeting(db, this.clock.now(), user, id, cancellation);
+  }
+
+  @Put(':id/organizer')
+  @Access(['ADMIN'])
+  @Returns(Meeting)
+  giveTo(
+    @CompanyDb() db: Database,
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @Body(new ZodPipe(NewOrganizer)) organizer: NewOrganizer,
+    @SignedInUser() user: CurrentUser,
+  ) {
+    return changeOrganizer(db, this.clock.now(), user, id, organizer);
+  }
+}
+
+@Controller('cancel-reasons')
+@Access('SIGNED_IN')
+export class CancelReasonsController {
+  @Get()
+  @Returns(CancelReasons)
+  list(@CompanyDb() db: Database) {
+    return listCancelReasons(db);
   }
 }

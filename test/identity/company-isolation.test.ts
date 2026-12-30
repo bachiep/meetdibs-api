@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCompany } from '../../src/catalog/create-company.js';
 import { insertSession } from '../../src/identity/sessions.js';
+import { CompanyDatabases } from '../../src/platform/database/company-databases.js';
 import { PlatformDatabase } from '../../src/platform/database/platform-database.js';
 import { describeApi } from '../../src/platform/http/openapi.js';
 import { api, startApp, WEB } from '../support/app.js';
@@ -29,6 +30,11 @@ interface Call {
   query?: object;
   body?: object;
 }
+
+/** Reasons are the same in every company, so no id of them can be foreign. */
+const SHARED_REASON = { id: '' };
+const SHARED_FIELDS = ['requestKey', 'reasonId'];
+const SHARED_ANSWERS = ['get /cancel-reasons'];
 
 /**
  * Every endpoint, with a call that works when all the ids belong to the caller's company. The tests
@@ -92,6 +98,15 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
     query: { from: '2026-12-29', to: '2026-12-29' },
   }),
   'get /meetings/{id}': ({ meeting }) => ({ path: `meetings/${meeting}` }),
+  'get /cancel-reasons': () => ({ path: 'cancel-reasons' }),
+  'post /meetings/{id}/cancel': ({ meeting }) => ({
+    path: `meetings/${meeting}/cancel`,
+    body: { reasonId: SHARED_REASON.id },
+  }),
+  'put /meetings/{id}/organizer': ({ meeting, person }) => ({
+    path: `meetings/${meeting}/organizer`,
+    body: { version: 1, userId: person },
+  }),
   'patch /meetings/{id}': ({ meeting, room, type }) => ({
     path: `meetings/${meeting}`,
     body: { version: 1, ...HOUR, roomId: room, equipment: [{ typeId: type, count: 1 }] },
@@ -111,12 +126,12 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
 
 type Paths = ReturnType<typeof describeApi>['paths'];
 
-/** Where an endpoint takes an id. Made by the caller, `requestKey` names nothing. */
+/** Where an endpoint takes the id of something in a company. */
 function idFields(node: unknown, name = ''): string[] {
   if (typeof node !== 'object' || node === null) return [];
   if (Array.isArray(node)) return node.flatMap((item) => idFields(item, name));
   const { format, pattern, in: place } = node as Record<string, unknown>;
-  if (place === 'header' || name === 'requestKey') return [];
+  if (place === 'header' || SHARED_FIELDS.includes(name)) return [];
   if (format === 'uuid' || (typeof pattern === 'string' && pattern.startsWith('^[0-9a-f]{8}'))) {
     return [name];
   }
@@ -219,6 +234,13 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
   beforeAll(async () => {
     running = await startApp({ clock: { now: () => NOW } });
     paths = describeApi(running.app).paths;
+    const reasons = await running.app
+      .get(CompanyDatabases)
+      .open(randomUUID())
+      .selectFrom('cancel_reasons')
+      .select('id')
+      .execute();
+    SHARED_REASON.id = reasons[0]!.id;
   });
   afterAll(() => running.stop());
 
@@ -322,7 +344,7 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
     // The call is a real one: with the same ids Giang gets through.
     const giang = await call(name, build(theirs.ids, theirs.staff.email), b.cookie, b.id);
     expect(giang.status).toBeLessThan(300);
-    if (reads) expect(leaks(giang)).toContain(MARK);
+    if (reads && !SHARED_ANSWERS.includes(name)) expect(leaks(giang)).toContain(MARK);
   });
 
   it('TC-N1-03 books nothing in a room of another company', async () => {
