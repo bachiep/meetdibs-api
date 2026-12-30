@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { startApp, WEB } from '../support/app.js';
+import { api, startApp, WEB } from '../support/app.js';
 import { addMeeting } from '../support/meetings.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
 import { addDevice, addRoom, addSharedRooms } from '../support/rooms.js';
@@ -35,7 +34,7 @@ describe('US-07 finding a free room', () => {
 
   const signIn = async (role: Role, fullName: string): Promise<Person> => {
     const { id, email } = await owner.addUser({ roles: [role], fullName });
-    const response = await request(running.server)
+    const response = await api(running.server)
       .post('/api/v1/auth/login')
       .set('Origin', WEB)
       .send({ email, password: PASSWORD })
@@ -43,10 +42,7 @@ describe('US-07 finding a free room', () => {
     return { id, cookie: response.get('Set-Cookie')![0]!.split(';')[0]! };
   };
   const ask = (query: object, person = chi) =>
-    request(running.server)
-      .get('/api/v1/rooms/availability')
-      .query(query)
-      .set('Cookie', person.cookie);
+    api(running.server).get('/api/v1/rooms/availability').query(query).set('Cookie', person.cookie);
 
   /** Times are Vietnam time; a time without a day is on D, 29/12/2026. */
   const at = (time: string) =>
@@ -112,7 +108,7 @@ describe('US-07 finding a free room', () => {
   it('TC-2-39 answers with the same room as the room page, never the check-in code', async () => {
     const query = { startAt: at('10:00'), endAt: at('11:00'), attendees: 5 };
     const answer = await ask(query).expect(200);
-    const page = await request(running.server)
+    const page = await api(running.server)
       .get(`/api/v1/rooms/${rooms.hoaLan.id}`)
       .set('Cookie', chi.cookie)
       .expect(200);
@@ -175,7 +171,7 @@ describe('US-07 finding a free room', () => {
   });
 
   it('TC-2-15 AC-US11-02 a room under maintenance takes no new meetings', async () => {
-    await request(running.server)
+    await api(running.server)
       .put(`/api/v1/rooms/${rooms.hoaMai.id}/status`)
       .set('Origin', WEB)
       .set('Cookie', an.cookie)

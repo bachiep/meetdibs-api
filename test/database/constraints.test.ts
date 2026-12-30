@@ -1,5 +1,6 @@
-import { Client, DatabaseError } from 'pg';
+import { DatabaseError, type Client } from 'pg';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { connectTo } from '../support/company.js';
 import { createTestDatabase } from '../support/database.js';
 
 const USER = '00000000-0000-7000-8000-000000000001';
@@ -22,12 +23,12 @@ describe('database constraints', () => {
 
   beforeAll(async () => {
     database = await createTestDatabase();
-    db = new Client({ connectionString: database.url('meetdibs_owner') });
-    await db.connect();
+    db = await connectTo(database.url('meetdibs_owner'));
     await db.query(`
-      INSERT INTO users (id, email, full_name, status) VALUES
-        ('${USER}', 'an@example.test', 'Test User', 'ACTIVE'),
-        ('${OTHER_USER}', 'binh@example.test', 'Second User', 'ACTIVE');
+      INSERT INTO accounts (id, email) VALUES ('${USER}', 'an@example.test'), ('${OTHER_USER}', 'binh@example.test');
+      INSERT INTO users (id, account_id, email, full_name, status) VALUES
+        ('${USER}', '${USER}', 'an@example.test', 'Test User', 'ACTIVE'),
+        ('${OTHER_USER}', '${OTHER_USER}', 'binh@example.test', 'Second User', 'ACTIVE');
       INSERT INTO rooms (id, name, capacity) VALUES ('${ROOM_A}', 'Room A', 8), ('${ROOM_B}', 'Room B', 8);
       INSERT INTO equipment_types (id, name, code) VALUES ('00000000-0000-7000-8000-0000000000e0', 'Projector', 'PJ');
       INSERT INTO equipment (id, equipment_type_id, asset_code, name)
@@ -204,7 +205,14 @@ describe('database constraints', () => {
 
   it('T9 treats emails that differ only by case as duplicates', async () => {
     await expectViolation(
-      () => db.query(`INSERT INTO users (email, full_name) VALUES ('AN@example.test', 'Dup')`),
+      () => db.query(`INSERT INTO accounts (email) VALUES ('AN@example.test')`),
+      UNIQUE,
+      'accounts_email_lower_key',
+    );
+    await expectViolation(
+      () =>
+        db.query(`WITH a AS (INSERT INTO accounts (email) VALUES ('dup@example.test') RETURNING id)
+          INSERT INTO users (account_id, email, full_name) SELECT id, 'AN@example.test', 'Dup' FROM a`),
       UNIQUE,
       'users_email_lower_key',
     );
@@ -326,17 +334,25 @@ describe('database constraints', () => {
     const change = (set: string) => db.query(`UPDATE users SET ${set} WHERE id = $1`, [USER]);
     await expectViolation(() => change(`status = 'INACTIVE'`), CHECK, 'users_deactivated_check');
     await expectViolation(() => change('deactivated_at = now()'), CHECK, 'users_deactivated_check');
-    await expectViolation(() => change('anonymized_at = now()'), CHECK, 'users_anonymized_check');
-    await change(`status = 'INACTIVE', deactivated_at = now()`);
-    await change(
-      `full_name = 'Former user', email = id || '@anonymized.invalid', anonymized_at = now()`,
+    await expectViolation(
+      () => change('anonymized_at = now(), account_id = NULL'),
+      CHECK,
+      'users_anonymized_check',
     );
+    await change(`status = 'INACTIVE', deactivated_at = now()`);
+    const anonymize = `full_name = 'Former user', email = id || '@anonymized.invalid', anonymized_at = now()`;
+    await expectViolation(() => change(anonymize), CHECK, 'users_account_check');
+    await change(`${anonymize}, account_id = NULL`);
     const { rowCount } = await db.query(
       'SELECT m.id FROM meetings m JOIN room_bookings b ON b.meeting_id = m.id WHERE m.organizer_id = $1',
       [USER],
     );
     expect(rowCount).toBe(1);
-    await db.query(`INSERT INTO users (email, full_name) VALUES ('an@example.test', 'New User')`);
+    // The account is still there, so the same person can join again.
+    await db.query(
+      `INSERT INTO users (account_id, email, full_name) VALUES ($1, 'an@example.test', 'New User')`,
+      [USER],
+    );
   });
 
   it('T20 keeps one room per meeting and one row per device', async () => {

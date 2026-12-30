@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { DatabaseError } from 'pg';
 import { z } from 'zod';
+import { companyUnavailable, type PersonStatus } from '../identity/companies.js';
 import type { CurrentUser } from '../identity/sessions.js';
 import type { Config } from '../platform/config.js';
 import type { Database, Queryable } from '../platform/database/database.js';
@@ -113,12 +114,11 @@ export const bookMeeting = (
 async function lockActiveUser(trx: Queryable, id: string) {
   const user = await trx
     .selectFrom('users')
-    .select('id')
+    .select((eb) => eb.ref('status').$castTo<PersonStatus>().as('status'))
     .where('id', '=', id)
-    .where('status', '=', 'ACTIVE')
     .forNoKeyUpdate()
-    .executeTakeFirst();
-  if (!user) throw new AppError('UNAUTHENTICATED', 'Tài khoản này không còn hoạt động.');
+    .executeTakeFirstOrThrow();
+  if (user.status !== 'ACTIVE') throw companyUnavailable(`PERSON_${user.status}`);
 }
 
 async function requireFewUpcoming(trx: Queryable, now: Date, organizerId: string, limit: number) {

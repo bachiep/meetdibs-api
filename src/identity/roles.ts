@@ -5,28 +5,21 @@ import type { Role } from '../platform/http/access.js';
 import { recordAudit } from './audit-log.js';
 
 /**
- * Serializes everything that can add or remove an administrator, until the transaction ends.
- * An advisory lock, because locking the ADMIN row would need the right to change roles.
+ * Serializes everything that can add or remove an administrator of the company, until the
+ * transaction ends. The connection sees one company, so this locks that row and no other.
  */
-export async function lockAdministrators(trx: Queryable) {
-  await sql`SELECT pg_advisory_xact_lock(hashtext('meetdibs:administrators'))`.execute(trx);
+async function lockCompany(trx: Queryable) {
+  await trx.selectFrom('companies').select('id').forNoKeyUpdate().executeTakeFirstOrThrow();
 }
 
-const administrators = (db: Queryable) =>
-  db
+/** The caller must hold the company's lock, or two calls could both see the other person. */
+async function requireAnotherAdministrator(trx: Queryable, userId: string) {
+  const other = await trx
     .selectFrom('users as u')
     .innerJoin('user_roles as ur', 'ur.user_id', 'u.id')
     .innerJoin('roles as r', 'r.id', 'ur.role_id')
     .select('u.id')
-    .where('r.code', '=', 'ADMIN');
-
-export async function administratorExists(db: Queryable): Promise<boolean> {
-  return (await administrators(db).executeTakeFirst()) !== undefined;
-}
-
-/** The caller must hold the administrators lock, or two calls could both see the other person. */
-export async function requireAnotherAdministrator(trx: Queryable, userId: string) {
-  const other = await administrators(trx)
+    .where('r.code', '=', 'ADMIN')
     .where('u.status', '=', 'ACTIVE')
     .where('u.id', '!=', userId)
     .executeTakeFirst();
@@ -66,7 +59,7 @@ export function replaceRoles(
   const { actorId, userId } = change;
   const wanted = [...change.roles].sort();
   return db.transaction().execute(async (trx) => {
-    await lockAdministrators(trx);
+    await lockCompany(trx);
     const user = await trx
       .selectFrom('users')
       .select('id')

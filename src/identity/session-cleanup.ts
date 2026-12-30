@@ -5,7 +5,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { Clock } from '../platform/clock.js';
-import { Database } from '../platform/database/database.js';
+import { PlatformDatabase } from '../platform/database/platform-database.js';
 import { deleteExpiredSessions } from './sessions.js';
 
 const DAY_MS = 24 * 60 * 60_000;
@@ -17,7 +17,7 @@ export class SessionCleanup implements OnApplicationBootstrap, OnApplicationShut
   private timer: NodeJS.Timeout | undefined;
 
   constructor(
-    private readonly db: Database,
+    private readonly db: PlatformDatabase,
     private readonly clock: Clock,
   ) {}
 

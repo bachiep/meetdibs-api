@@ -1,10 +1,11 @@
 import { Kysely, PostgresDialect } from 'kysely';
 import { randomUUID } from 'node:crypto';
-import { Client } from 'pg';
+import type { Client } from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { bookMeeting } from '../../src/booking/book-meeting.js';
 import type { Meeting } from '../../src/booking/meetings.js';
 import type { DB } from '../../src/platform/database/schema.js';
+import { connectTo } from '../support/company.js';
 import { asAdmin, createTestDatabase } from '../support/database.js';
 
 const SESSIONS = 50;
@@ -44,16 +45,17 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
     database = await createTestDatabase();
     // Finds deadlocks after 20 ms instead of 1 s. Same outcome, only the waiting is shorter.
     await asAdmin(`ALTER DATABASE ${database.name} SET deadlock_timeout = '20ms'`);
-    owner = new Client({ connectionString: database.url('meetdibs_owner') });
-    holder = new Client({ connectionString: database.url('meetdibs_app') });
-    sessions = Array.from(
-      { length: SESSIONS },
-      () => new Client({ connectionString: database.url('meetdibs_app') }),
+    owner = await connectTo(database.url('meetdibs_owner'));
+    holder = await connectTo(database.url('meetdibs_app'));
+    sessions = await Promise.all(
+      Array.from({ length: SESSIONS }, () => connectTo(database.url('meetdibs_app'))),
     );
-    await Promise.all([owner, holder, ...sessions].map((client) => client.connect()));
     await owner.query(
-      `INSERT INTO users (id, email, full_name, status)
-       SELECT i::uuid, i || '@example.test', 'An', 'ACTIVE' FROM unnest($1::text[]) AS i`,
+      `WITH a AS (
+         INSERT INTO accounts (id, email)
+         SELECT i::uuid, i || '@example.test' FROM unnest($1::text[]) AS i RETURNING id, email)
+       INSERT INTO users (id, account_id, email, full_name, status)
+       SELECT id, id, email, 'An', 'ACTIVE' FROM a`,
       [Array.from({ length: SESSIONS }, (_, index) => person(index))],
     );
     await owner.query(

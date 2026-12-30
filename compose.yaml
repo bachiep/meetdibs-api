@@ -9,6 +9,7 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
       OWNER_PASSWORD: ${OWNER_PASSWORD:?}
       APP_PASSWORD: ${APP_PASSWORD:?}
+      PLATFORM_PASSWORD: ${PLATFORM_PASSWORD:?see "Nâng cấp" in README.md}
     ports:
       - '127.0.0.1:5433:5432'
     volumes:
@@ -26,6 +27,8 @@ services:
     command: ['node', 'dist/cli/migrate.js']
     environment:
       MIGRATION_DATABASE_URL: postgresql://meetdibs_owner:${OWNER_PASSWORD}@db:5432/meetdibs
+      # Only for the upgrade of a database already in use, see README.md
+      FIRST_OWNER_EMAIL: ${FIRST_OWNER_EMAIL:-}
     depends_on:
       db: { condition: service_healthy }
 
@@ -38,6 +41,7 @@ services:
       APP_URL: http://localhost:8080
       BEHIND_PROXY: 'true'
       DATABASE_URL: postgresql://meetdibs_app:${APP_PASSWORD}@db:5432/meetdibs
+      PLATFORM_DATABASE_URL: postgresql://meetdibs_platform:${PLATFORM_PASSWORD}@db:5432/meetdibs
     depends_on:
       migrate: { condition: service_completed_successfully }
     healthcheck:

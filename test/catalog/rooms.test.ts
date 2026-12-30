@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { startApp, WEB } from '../support/app.js';
+import { api, startApp, WEB } from '../support/app.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
 import { addDevice, addSharedRooms } from '../support/rooms.js';
 
@@ -19,7 +18,7 @@ describe('US-10 rooms', () => {
 
   const signInAs = async (role: Role) => {
     const { email } = await owner.addUser({ roles: [role] });
-    const response = await request(running.server)
+    const response = await api(running.server)
       .post('/api/v1/auth/login')
       .set('Origin', WEB)
       .send({ email, password: PASSWORD })
@@ -27,7 +26,7 @@ describe('US-10 rooms', () => {
     return response.get('Set-Cookie')![0]!.split(';')[0]!;
   };
   const get = (path: string, cookie = '') =>
-    request(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
+    api(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
   const list = async (path: string, cookie: string) =>
     (await get(path, cookie).expect(200)).body as { items: RoomBody[]; total: number };
 

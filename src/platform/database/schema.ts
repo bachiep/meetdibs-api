@@ -55,7 +55,7 @@ export interface Companies {
   max_rooms: Generated<number>;
   max_users: Generated<number>;
   name: string;
-  owner_id: string | null;
+  owner_id: string;
   rejected_at: Timestamp | null;
   status: Generated<string>;
   status_before_close: string | null;
@@ -110,7 +110,6 @@ export interface EquipmentTypes {
 export interface HouseRules {
   company_id: Generated<string>;
   content: string;
-  id: Generated<number>;
   updated_at: Generated<Timestamp>;
   updated_by: string | null;
 }
@@ -199,18 +198,18 @@ export interface Rooms {
 }
 
 export interface Sessions {
+  account_id: string;
   created_at: Generated<Timestamp>;
   expires_at: Timestamp;
   id: Generated<string>;
   token_hash: Buffer;
-  user_id: string;
 }
 
 export interface UserCredentials {
+  account_id: string;
   failed_attempts: Generated<number>;
   password_changed_at: Generated<Timestamp>;
   password_hash: string;
-  user_id: string;
 }
 
 export interface UserRoles {

@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { startApp, WEB } from '../support/app.js';
+import { api, startApp, WEB } from '../support/app.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
 import { addDevice, addSharedRooms } from '../support/rooms.js';
 
@@ -37,7 +36,7 @@ describe('US-14 equipment', () => {
 
   const signInAs = async (role: Role) => {
     const { email } = await owner.addUser({ roles: [role] });
-    const response = await request(running.server)
+    const response = await api(running.server)
       .post('/api/v1/auth/login')
       .set('Origin', WEB)
       .send({ email, password: PASSWORD })
@@ -45,15 +44,15 @@ describe('US-14 equipment', () => {
     return response.get('Set-Cookie')![0]!.split(';')[0]!;
   };
   const get = (path: string, cookie = admin) =>
-    request(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
+    api(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
   const add = (body: object, cookie = admin) =>
-    request(running.server)
+    api(running.server)
       .post('/api/v1/equipment')
       .set('Origin', WEB)
       .set('Cookie', cookie)
       .send(body);
   const change = (id: string, body: object, cookie = admin) =>
-    request(running.server)
+    api(running.server)
       .patch(`/api/v1/equipment/${id}`)
       .set('Origin', WEB)
       .set('Cookie', cookie)
@@ -64,7 +63,7 @@ describe('US-14 equipment', () => {
     return Object.fromEntries(items.map((kind) => [kind.name, kind]));
   };
   const writeGuide = (id: string, guide: unknown, cookie = admin) =>
-    request(running.server)
+    api(running.server)
       .patch(`/api/v1/equipment-types/${id}`)
       .set('Origin', WEB)
       .set('Cookie', cookie)

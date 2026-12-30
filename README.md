@@ -43,10 +43,10 @@ flowchart LR
 src/
   main.ts, app.ts   Khởi động và ghép các module
   platform/         Nền chung: cấu hình, database, HTTP, lỗi, kiểm tra sức khỏe
-  identity/         Đăng nhập, phiên, người dùng, vai trò, nhật ký đổi quyền
+  identity/         Đăng nhập, phiên, công ty, người dùng, vai trò, nhật ký đổi quyền
   catalog/          Phòng, thiết bị, hướng dẫn, nội quy
   booking/          Tìm phòng, đặt phòng, lịch, đổi trạng thái phòng và thiết bị
-  cli/              Lệnh chạy tay: migrate, tạo quản trị viên, dữ liệu mẫu, OpenAPI
+  cli/              Lệnh chạy tay: migrate, tạo công ty đầu tiên, dữ liệu mẫu, OpenAPI
   seed/             Dữ liệu mẫu
 migrations/         Thay đổi database, đánh số tăng dần, chỉ thêm tệp mới
 test/               Chia thư mục như src, chạy trên PostgreSQL thật
@@ -54,6 +54,7 @@ test/               Chia thư mục như src, chạy trên PostgreSQL thật
 
 - Các module chỉ gọi một chiều: `booking` → `catalog` → `identity` → `platform`. ESLint chặn chiều ngược lại (`moduleUses` trong `eslint.config.js`).
 - Module chỉ ghi vào bảng của mình. Module khác được đọc, hoặc gọi hàm của module sở hữu để ghi.
+- Mỗi yêu cầu nói rõ công ty bằng header `Company-Id`. Controller nhận database của công ty đó qua `@CompanyDb()`; PostgreSQL chặn mọi dòng của công ty khác, nên câu truy vấn không phải tự lọc.
 - Trong một module: `*.controller.ts` nhận yêu cầu và khai báo quyền; các tệp còn lại chứa quy tắc nghiệp vụ và câu truy vấn.
 
 ## Cách chạy
@@ -67,7 +68,7 @@ docker compose up -d --build --wait
 docker compose exec api node dist/cli/create-admin.js
 ```
 
-API ở http://localhost:3000. Lệnh thứ hai hỏi thông tin quản trị viên đầu tiên và chỉ cần chạy một lần.
+API ở http://localhost:3000. Lệnh thứ hai hỏi tên công ty và thông tin chủ công ty, chỉ cần chạy một lần.
 Muốn dùng trên trình duyệt thì chạy tiếp repo `meetdibs-web`, rồi mở http://localhost:8080.
 
 Muốn có sẵn phòng, người dùng và lịch họp giả để thử (không chạy được khi `NODE_ENV=production`):
@@ -76,7 +77,7 @@ Muốn có sẵn phòng, người dùng và lịch họp giả để thử (khô
 docker compose exec api node dist/cli/seed.js
 ```
 
-Đăng nhập bằng `admin@meetdibs.test`; mật khẩu chung của các tài khoản mẫu ở `src/seed/seed.ts`. Khi phát triển thì dùng `npm run db:seed`.
+Dữ liệu mẫu có hai công ty: `admin@meetdibs.test` quản trị Sao Mai, `admin@benxanh.test` quản trị Bến Xanh, `nv02@meetdibs.test` làm ở cả hai. Mật khẩu chung của các tài khoản mẫu ở `src/seed/seed.ts`. Khi phát triển thì dùng `npm run db:seed`.
 
 ### Phát triển
 
@@ -101,6 +102,25 @@ npm run db:types:check
 
 Đổi migration thì chạy `npm run db:types` để sinh lại kiểu dữ liệu.
 Thêm hoặc đổi API thì chạy `npm run openapi` để sinh lại `openapi.json`, rồi cập nhật bản chép ở repo `meetdibs-web`.
+
+## Nâng cấp
+
+### Từ bản một công ty lên bản nhiều công ty (migration `0009`)
+
+Bản API trước đó không chạy được sau bước này, nên dừng API và sao lưu database trước. Mọi người phải đăng nhập lại một lần.
+
+1. Thêm `PLATFORM_PASSWORD` và `PLATFORM_DATABASE_URL` vào `.env` (xem `.env.example`), mật khẩu chỉ gồm chữ và số.
+2. Tạo tài khoản database mới bằng tài khoản `postgres`, thay `<mật khẩu>` bằng giá trị vừa đặt:
+
+   ```sql
+   CREATE ROLE meetdibs_platform LOGIN PASSWORD '<mật khẩu>';
+   GRANT CONNECT ON DATABASE meetdibs TO meetdibs_platform;
+   ```
+
+3. Đặt `FIRST_OWNER_EMAIL` là email của quản trị viên sẽ làm chủ công ty rồi chạy migration. Thiếu hoặc sai người thì migration dừng, nói rõ lý do và không đổi gì.
+4. Xóa `FIRST_OWNER_EMAIL` khỏi `.env`, mở lại API và chạy `docker/smoke-test.sh`.
+
+Lỗi trong lúc chạy thì database tự trở về như cũ. Lỗi phát hiện sau đó thì khôi phục bản sao lưu.
 
 ## Đóng góp
 

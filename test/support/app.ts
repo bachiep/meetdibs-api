@@ -1,11 +1,18 @@
+import type { Server } from 'node:http';
 import type { LoggerService, Type } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
 import { createApp } from '../../src/app.js';
 import type { Clock } from '../../src/platform/clock.js';
 import { loadConfig } from '../../src/platform/config.js';
+import { COMPANY } from './company.js';
 import { createTestDatabase } from './database.js';
 
 export const WEB = 'http://localhost:5173';
+
+/** Calls the API the way the web app does: every request names the company of its tab. */
+export const api = (server: Server, companyId = COMPANY) =>
+  request.agent(server).set('Company-Id', companyId);
 
 /** Keeps everything the app logs, so tests can check what does and does not reach the log. */
 export class MemoryLogger implements LoggerService {
@@ -30,6 +37,7 @@ export async function startApp({ env = {}, controllers = [], clock }: Options = 
     NODE_ENV: 'test',
     APP_URL: WEB,
     DATABASE_URL: database.url('meetdibs_app'),
+    PLATFORM_DATABASE_URL: database.url('meetdibs_platform'),
     ...env,
   });
   const app: NestExpressApplication = await createApp(config, {

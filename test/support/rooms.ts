@@ -37,7 +37,7 @@ const TYPE_CODES: Record<string, string> = {
 /** Adds one device, and its type when this is the first of the kind. */
 export async function addDevice(db: Client, { type, code, roomId, status = 'ACTIVE' }: Device) {
   await db.query(
-    'INSERT INTO equipment_types (name, code) VALUES ($1, $2) ON CONFLICT (name) DO NOTHING',
+    'INSERT INTO equipment_types (name, code) VALUES ($1, $2) ON CONFLICT DO NOTHING',
     [type, TYPE_CODES[type]],
   );
   const { rows } = await db.query<{ id: string }>(

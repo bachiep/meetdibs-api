@@ -1,7 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { startApp, WEB } from '../support/app.js';
+import { api, startApp, WEB } from '../support/app.js';
 import { addMeeting } from '../support/meetings.js';
 import { connectOwner, PASSWORD, type Role } from '../support/people.js';
 import { addDevice, addSharedRooms } from '../support/rooms.js';
@@ -25,7 +24,7 @@ describe('changing the status of rooms and equipment', () => {
 
   const signIn = async (role: Role, fullName: string) => {
     const { id, email } = await owner.addUser({ roles: [role], fullName });
-    const response = await request(running.server)
+    const response = await api(running.server)
       .post('/api/v1/auth/login')
       .set('Origin', WEB)
       .send({ email, password: PASSWORD })
@@ -33,13 +32,9 @@ describe('changing the status of rooms and equipment', () => {
     return { id, cookie: response.get('Set-Cookie')![0]!.split(';')[0]! };
   };
   const get = (path: string, cookie = an.cookie) =>
-    request(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
+    api(running.server).get(`/api/v1/${path}`).set('Cookie', cookie);
   const put = (path: string, body: object, cookie = an.cookie) =>
-    request(running.server)
-      .put(`/api/v1/${path}`)
-      .set('Origin', WEB)
-      .set('Cookie', cookie)
-      .send(body);
+    api(running.server).put(`/api/v1/${path}`).set('Origin', WEB).set('Cookie', cookie).send(body);
   const affected = async (path: string) => {
     const response = await get(`${path}`).expect(200);
     const { total, items } = response.body as Upcoming;
@@ -159,7 +154,7 @@ describe('changing the status of rooms and equipment', () => {
 
   it('TC-2-17 AC-US11-03 still lets the capacity go down', async () => {
     const before = await schedule();
-    await request(running.server)
+    await api(running.server)
       .patch(`/api/v1/rooms/${rooms.hoaMai.id}`)
       .set('Origin', WEB)
       .set('Cookie', an.cookie)
@@ -201,7 +196,7 @@ describe('changing the status of rooms and equipment', () => {
   });
 
   it('TC-2-21 AC-US11-04 has no way to delete a room', async () => {
-    const response = await request(running.server)
+    const response = await api(running.server)
       .delete(`/api/v1/rooms/${rooms.hoaMai.id}`)
       .set('Origin', WEB)
       .set('Cookie', an.cookie)
@@ -217,7 +212,7 @@ describe('changing the status of rooms and equipment', () => {
       await owner.db.query('TRUNCATE meetings CASCADE');
       await owner.db.query("UPDATE rooms SET status = 'ACTIVE' WHERE id = $1", [rooms.hoaDao.id]);
       const [booked, retired] = await Promise.all([
-        request(running.server)
+        api(running.server)
           .post('/api/v1/meetings')
           .set('Origin', WEB)
           .set('Cookie', binh.cookie)

@@ -4,6 +4,7 @@ import { RouteParamtypes } from '@nestjs/common/enums/route-paramtypes.enum.js';
 import { MetadataScanner, ModulesContainer } from '@nestjs/core';
 import { z } from 'zod';
 import { ERROR_STATUS, type ErrorCode } from '../errors.js';
+import { ACCESS, needsCompany, type AccessRule } from './access.js';
 import { ZodPipe } from './zod.pipe.js';
 
 export const ApiError = z.strictObject({
@@ -55,6 +56,12 @@ function describeEndpoint(controller: Type, handler: object, name: string, path:
       schema: fieldSchema,
     }));
   });
+  const rule = (Reflect.getMetadata(ACCESS, handler) ?? Reflect.getMetadata(ACCESS, controller)) as
+    AccessRule | undefined;
+  if (needsCompany(rule)) {
+    const schema = { type: 'string', format: 'uuid' };
+    parameters.push({ name: 'Company-Id', in: 'header', required: true, schema });
+  }
   const body = inputs.find(({ type }) => type === Number(RouteParamtypes.BODY));
 
   const method = Reflect.getMetadata('method', handler) as RequestMethod;
