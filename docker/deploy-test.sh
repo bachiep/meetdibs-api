@@ -87,6 +87,7 @@ deploy api $two
 is 'the next version runs' "$IMAGE_PREFIX-api:$two" "$(running api)"
 is 'there is a backup for each API deployment' 3 "$(find "$MEETDIBS_DIR/backups" -name '*.dump' -size +1k | wc -l | tr -d ' ')"
 deploy api $two # the same one again
+deploy web $one # and the web that already runs
 is 'the same version can be deployed again' "$IMAGE_PREFIX-api:$two" "$(running api)"
 deploy rollback
 is 'rollback returns to the version before' "$IMAGE_PREFIX-api:$one $IMAGE_PREFIX-web:$one" "$(running api) $(running web)"
