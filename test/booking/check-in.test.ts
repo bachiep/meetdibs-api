@@ -213,6 +213,21 @@ describe('checking in and giving rooms back', { timeout: 60_000 }, () => {
       expect(await read(before)).toMatchObject({ checkIn: { checkedInAt: null } });
     });
 
+    it('TC-5-10 AC-US27-08 asks before checking in to the next meeting on a repeat scan', async () => {
+      const next = await add(binh, '15:00', '16:00');
+      expect((await checkIn()).meeting.id).toBe(m4);
+      app.setNow('14:55');
+      expect((await scan()).body).toMatchObject({
+        details: { reason: 'CHOOSE_MEETING', meetings: [{ id: m4 }, { id: next }] },
+      });
+      expect(await checkIn(binh, { meetingId: m4 })).toMatchObject({ already: true });
+      expect(await read(next)).toMatchObject({ checkIn: { checkedInAt: null } });
+      expect(await checkIn(binh, { meetingId: next })).toMatchObject({
+        already: false,
+        meeting: { id: next },
+      });
+    });
+
     it('TC-5-11 AC-US27-08 does not ask about a meeting of someone else', async () => {
       await add(an, '13:00', '14:00', { booked: '2026-12-29 13:45' });
       app.setNow('13:55');
