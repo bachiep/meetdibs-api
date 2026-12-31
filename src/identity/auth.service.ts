@@ -20,6 +20,12 @@ export class AuthService {
     windowMs: 15 * 60_000,
     maxKeys: 10_000,
   });
+  /** One address trying many emails. Wide enough for the people of an office who share it. */
+  private readonly addresses = new AttemptLimiter({
+    max: 100,
+    windowMs: 15 * 60_000,
+    maxKeys: 10_000,
+  });
 
   constructor(
     private readonly platform: PlatformDatabase,
@@ -35,7 +41,9 @@ export class AuthService {
     const now = this.clock.now();
     const key = `${address} ${email}`;
     // Counted before the check, so that guesses sent together are all counted.
-    const waitMs = this.attempts.take(key, now.getTime());
+    // The account first: someone who keeps trying one account does not use up the shared address.
+    const waitMs =
+      this.attempts.take(key, now.getTime()) || this.addresses.take(address, now.getTime());
     if (waitMs > 0) {
       throw new AppError('RATE_LIMITED', 'Bạn đã nhập sai nhiều lần. Vui lòng thử lại sau.', {
         retryAfterSeconds: Math.ceil(waitMs / 1000),
@@ -61,6 +69,7 @@ export class AuthService {
 
     const signedIn = await this.startSession(account.id, account.password_hash, now);
     this.attempts.clear(key);
+    this.addresses.giveBack(address);
     return signedIn;
   }
 

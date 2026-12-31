@@ -50,12 +50,16 @@ export async function runCommand(command: (platform: Database, ask: Ask) => Prom
   }
 }
 
-export async function askPerson(ask: Ask) {
-  const email = await ask('Email: ');
-  const fullName = await ask('Họ tên: ');
+export async function askNewPassword(ask: Ask) {
   const password = await ask('Mật khẩu (ít nhất 15 ký tự): ', { secret: true });
   if (password !== (await ask('Nhập lại mật khẩu: ', { secret: true }))) {
     throw new Error('Hai lần nhập mật khẩu không giống nhau');
   }
-  return { email, fullName, password };
+  return password;
+}
+
+export async function askPerson(ask: Ask) {
+  const email = await ask('Email: ');
+  const fullName = await ask('Họ tên: ');
+  return { email, fullName, password: await askNewPassword(ask) };
 }

@@ -161,6 +161,20 @@ describe('KT-01 signing in and out', () => {
     expect(await failures(user.accountId)).toBe(5);
   });
 
+  it('AC-KT01-05 stops an address that fails with one email after another', async () => {
+    const user = await owner.addUser();
+    const from = (ip: string, email: string, password: string) => login(email, password, { ip });
+    // An office behind one address: signing in with the right password is never counted.
+    for (let i = 0; i < 6; i++) await from('10.2.0.1', user.email, PASSWORD).expect(200);
+    for (let i = 0; i < 100; i++) await from('10.2.0.1', `${i}@example.test`, 'wrong').expect(401);
+    const blocked = await from('10.2.0.1', user.email, PASSWORD);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toMatchObject({ code: 'RATE_LIMITED' });
+    await from('10.2.0.2', user.email, PASSWORD).expect(200);
+    now = new Date(now.getTime() + 15 * 60_000);
+    await from('10.2.0.1', user.email, PASSWORD).expect(200);
+  });
+
   it('believes only the address added by the proxy', async () => {
     const user = await owner.addUser();
     const statuses: number[] = [];
