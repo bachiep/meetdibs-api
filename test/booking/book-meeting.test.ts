@@ -427,6 +427,12 @@ describe('booking a meeting', () => {
     expect(await written()).toEqual(NOTHING);
   });
 
+  it('TC-3-27 AC-US08-05 accepts an uppercase room ID and a lowercase retry', async () => {
+    const body = input('10:00', '11:00');
+    const first = await post({ ...body, roomId: body.roomId.toUpperCase() }, binh).expect(201);
+    expect(await book(body)).toEqual(Meeting.parse(first.body));
+  });
+
   it('TC-3-27 AC-US08-05 makes one meeting however often a request is sent', async () => {
     const twice = input('10:00', '11:00');
     expect(await book(twice)).toEqual(await book(twice));
