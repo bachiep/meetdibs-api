@@ -64,7 +64,7 @@ is 'only the web can be reached, and only from this machine' "127.0.0.1:$port" \
 
 limits() { docker inspect -f '{{.HostConfig.SecurityOpt}} {{.HostConfig.CapDrop}} {{.HostConfig.ReadonlyRootfs}} {{.HostConfig.PidsLimit}}' "$(production ps -q "$1")"; }
 is 'the API can gain no rights and write no files' '[no-new-privileges:true] [ALL] true 256' "$(limits api)"
-is 'the web can gain no rights' '[no-new-privileges:true] [ALL] false 256' "$(limits web)"
+is 'the web can gain no rights and write no files' '[no-new-privileges:true] [ALL] true 256' "$(limits web)"
 is 'the database can gain no rights' '[no-new-privileges:true] [] false 256' "$(limits db)"
 
 for _ in 1 2 3 4 5; do login 203.0.113.1 >/dev/null; done
