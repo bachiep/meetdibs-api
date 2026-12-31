@@ -2,8 +2,11 @@
 # Only `web` can be reached, and only from the machine itself.
 name: meetdibs-production
 
+# Whoever breaks into one container gets as little as possible to go on with.
 x-service: &service
   restart: unless-stopped
+  security_opt: ['no-new-privileges:true']
+  pids_limit: 256
   logging:
     driver: json-file
     options: { max-size: 10m, max-file: '5' }
@@ -32,6 +35,9 @@ services:
   migrate:
     image: ${API_IMAGE:-none}
     profiles: [migrate]
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    read_only: true
     command: ['node', 'dist/cli/migrate.js']
     environment:
       MIGRATION_DATABASE_URL: postgresql://meetdibs_owner:${OWNER_PASSWORD:?}@db:5432/meetdibs
@@ -40,6 +46,8 @@ services:
     <<: *service
     image: ${API_IMAGE:-none}
     mem_limit: 512m
+    cap_drop: [ALL]
+    read_only: true
     environment:
       NODE_ENV: production
       APP_URL: ${APP_URL:?}
@@ -62,6 +70,7 @@ services:
     <<: *service
     image: ${WEB_IMAGE:-none}
     mem_limit: 128m
+    cap_drop: [ALL]
     ports:
       - '127.0.0.1:${WEB_PORT:?}:8080'
     configs:
