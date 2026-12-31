@@ -4,8 +4,15 @@ import type { DB } from '../platform/database/schema.js';
 interface AuditEntry {
   /** Null when the change was made by a command on the server. */
   actorId: string | null;
-  action: 'ROLES_CHANGED' | 'ROOM_STATUS_CHANGED' | 'EQUIPMENT_STATUS_CHANGED';
-  targetType: 'USER' | 'ROOM' | 'EQUIPMENT';
+  action:
+    | 'ROLES_CHANGED'
+    | 'ROOM_STATUS_CHANGED'
+    | 'EQUIPMENT_STATUS_CHANGED'
+    | 'MEETING_CHANGED'
+    | 'MEETING_CANCELLED'
+    | 'MEETING_ORGANIZER_CHANGED'
+    | 'CHECK_IN_CODE_CHANGED';
+  targetType: 'USER' | 'ROOM' | 'EQUIPMENT' | 'MEETING';
   targetId: string;
   /** Never names, emails or addresses: entries cannot be anonymized later. */
   details: Record<string, string | string[]>;

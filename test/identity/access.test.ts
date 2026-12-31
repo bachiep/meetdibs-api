@@ -52,6 +52,14 @@ const EXPECTED = {
   'PUT equipment/:id/status': ['ADMIN'],
   'PUT equipment/:id/room': ['ADMIN'],
   'POST meetings': ['ORGANIZER', 'ADMIN'],
+  'PATCH meetings/:id': ['ORGANIZER', 'ADMIN'],
+  'POST meetings/:id/cancel': ['ORGANIZER', 'ADMIN'],
+  'PUT meetings/:id/organizer': ['ADMIN'],
+  'GET cancel-reasons': 'SIGNED_IN',
+  'GET rooms/:id/check-in-code': ['ADMIN'],
+  'POST rooms/:id/check-in-code': ['ADMIN'],
+  'POST rooms/:id/check-in': 'SIGNED_IN',
+  'POST meetings/:id/check-out': 'SIGNED_IN',
 };
 
 describe('US-20 who may call what', () => {

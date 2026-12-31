@@ -28,7 +28,9 @@ export const UpcomingBookings = z.strictObject({
 export type UpcomingBookings = z.infer<typeof UpcomingBookings>;
 
 /** The number planned, or everyone who has not declined plus the organizer when that is more. */
-const attendees = sql<number>`greatest(m.expected_attendees, 1 + (
+export const attendees = (
+  planned = sql`m.expected_attendees`,
+) => sql<number>`greatest(${planned}, 1 + (
   SELECT count(*) FROM meeting_participants p
   WHERE p.meeting_id = m.id AND p.user_id <> m.organizer_id AND p.response <> 'DECLINED'
 ))::integer`;
@@ -46,7 +48,7 @@ const upcoming = (db: Queryable, now: Date) =>
       'r.name as roomName',
       'b.start_at as startAt',
       'b.end_at as endAt',
-      attendees.as('attendees'),
+      attendees().as('attendees'),
       eb.cast<number>(eb.fn.countAll().over(), 'integer').as('total'),
     ])
     .where('b.status', 'in', ['CONFIRMED', 'CHECKED_IN'])
@@ -80,7 +82,7 @@ export const upcomingInRoom = (
   read(
     upcoming(db, now)
       .where('b.room_id', '=', roomId)
-      .$if(overCapacity !== undefined, (query) => query.where(attendees, '>', overCapacity!)),
+      .$if(overCapacity !== undefined, (query) => query.where(attendees(), '>', overCapacity!)),
   );
 
 /** Meetings that booked this device. Built-in devices are never booked, only their room is. */

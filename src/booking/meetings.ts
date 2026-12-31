@@ -3,7 +3,9 @@ import type { CurrentUser } from '../identity/sessions.js';
 import type { Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
 import { DAY, LONGEST, startOfDay } from './booking-time.js';
+import { checkInWindow } from './check-in-window.js';
 import { meetingState, MeetingState, type MeetingFacts } from './meeting-state.js';
+import type { Moment } from './moment.js';
 
 export const Meeting = z.strictObject({
   id: z.uuid(),
@@ -15,11 +17,27 @@ export const Meeting = z.strictObject({
   state: MeetingState,
   room: z.strictObject({ id: z.uuid(), name: z.string(), location: z.string().nullable() }),
   organizer: z.strictObject({ id: z.uuid(), fullName: z.string() }),
-  equipment: z.array(z.strictObject({ type: z.string(), assetCode: z.string(), name: z.string() })),
+  equipment: z.array(
+    z.strictObject({
+      typeId: z.uuid(),
+      type: z.string(),
+      assetCode: z.string(),
+      name: z.string(),
+    }),
+  ),
   meetingUrl: z.string().nullable(),
   version: z.int(),
   /** Null for someone who was not invited, such as the organizer. */
   myResponse: z.enum(['PENDING', 'ACCEPTED', 'DECLINED']).nullable(),
+  checkIn: z.strictObject({
+    opensAt: z.iso.datetime(),
+    /** At this time the room is given back if nobody came. */
+    deadline: z.iso.datetime(),
+    checkedInAt: z.iso.datetime().nullable(),
+    checkedOutAt: z.iso.datetime().nullable(),
+    /** When the room was given back because nobody came. */
+    releasedAt: z.iso.datetime().nullable(),
+  }),
 });
 export type Meeting = z.infer<typeof Meeting>;
 
@@ -33,6 +51,7 @@ const MeetingSummary = Meeting.pick({
   room: true,
   organizer: true,
   myResponse: true,
+  checkIn: true,
 });
 type MeetingSummary = z.infer<typeof MeetingSummary>;
 export const MeetingList = z.strictObject({ items: z.array(MeetingSummary) });
@@ -69,6 +88,10 @@ const selectMeetings = (db: Queryable, viewer: CurrentUser) =>
       'm.end_at',
       eb.ref('m.status').$castTo<MeetingFacts['status']>().as('status'),
       eb.ref('b.status').$castTo<MeetingFacts['bookingStatus']>().as('booking_status'),
+      'b.created_at as booked_at',
+      'b.checked_in_at',
+      'b.checked_out_at',
+      'b.released_at',
       'r.id as room_id',
       'r.name as room_name',
       'r.location as room_location',
@@ -79,8 +102,10 @@ const selectMeetings = (db: Queryable, viewer: CurrentUser) =>
 
 type Row = Awaited<ReturnType<ReturnType<typeof selectMeetings>['executeTakeFirstOrThrow']>>;
 
-function toSummary(row: Row, now: Date): MeetingSummary {
+function toSummary(row: Row, moment: Moment): MeetingSummary {
   const { start_at: startAt, end_at: endAt } = row;
+  const window = checkInWindow({ startAt, endAt, bookedAt: row.booked_at }, moment);
+  const text = (time: Date | null) => time?.toISOString() ?? null;
   return {
     id: row.id,
     title: row.title,
@@ -88,18 +113,25 @@ function toSummary(row: Row, now: Date): MeetingSummary {
     endAt: endAt.toISOString(),
     state: meetingState(
       { status: row.status, bookingStatus: row.booking_status, startAt, endAt },
-      now,
+      moment.now,
     ),
     room: { id: row.room_id, name: row.room_name, location: row.room_location },
     organizer: { id: row.organizer_id, fullName: row.organizer_name },
     myResponse: row.my_response,
+    checkIn: {
+      opensAt: window.opensAt.toISOString(),
+      deadline: window.deadline.toISOString(),
+      checkedInAt: text(row.checked_in_at),
+      checkedOutAt: text(row.checked_out_at),
+      releasedAt: row.booking_status === 'NO_SHOW' ? text(row.released_at) : null,
+    },
   };
 }
 
 /** For the people in the meeting and administrators; anyone else is told it does not exist. */
 export async function readMeeting(
   db: Queryable,
-  now: Date,
+  moment: Moment,
   viewer: CurrentUser,
   id: string,
 ): Promise<Meeting> {
@@ -117,14 +149,14 @@ export async function readMeeting(
     .selectFrom('equipment_bookings as b')
     .innerJoin('equipment as e', 'e.id', 'b.equipment_id')
     .innerJoin('equipment_types as t', 't.id', 'e.equipment_type_id')
-    .select(['t.name as type', 'e.asset_code as assetCode', 'e.name'])
+    .select(['t.id as typeId', 't.name as type', 'e.asset_code as assetCode', 'e.name'])
     .where('b.meeting_id', '=', id)
     .where('b.status', '=', 'RESERVED')
     .orderBy('t.name')
     .orderBy('e.asset_code')
     .execute();
   return {
-    ...toSummary(meeting, now),
+    ...toSummary(meeting, moment),
     description: meeting.description,
     expectedAttendees: meeting.expected_attendees,
     equipment,
@@ -136,7 +168,7 @@ export async function readMeeting(
 /** The meetings someone holds or is invited to, administrators included. */
 export async function listMeetings(
   db: Queryable,
-  now: Date,
+  moment: Moment,
   viewer: CurrentUser,
   { from, to }: MeetingsQuery,
 ): Promise<MeetingList> {
@@ -162,5 +194,5 @@ export async function listMeetings(
     .orderBy('m.start_at')
     .orderBy('m.id')
     .execute();
-  return { items: rows.map((row) => toSummary(row, now)) };
+  return { items: rows.map((row) => toSummary(row, moment)) };
 }

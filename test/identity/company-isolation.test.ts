@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCompany } from '../../src/catalog/create-company.js';
 import { insertSession } from '../../src/identity/sessions.js';
+import { CompanyDatabases } from '../../src/platform/database/company-databases.js';
 import { PlatformDatabase } from '../../src/platform/database/platform-database.js';
 import { describeApi } from '../../src/platform/http/openapi.js';
 import { api, startApp, WEB } from '../support/app.js';
@@ -23,12 +24,23 @@ interface Ids {
   heldDevice: string;
   meeting: string;
   person: string;
+  /** Of the caller, in `room`, ready to be checked in to. */
+  waiting: string;
+  /** Of the caller, checked in. */
+  running: string;
 }
 interface Call {
   path: string;
   query?: object;
   body?: object;
 }
+
+/** Reasons are the same in every company, so no id of them can be foreign. */
+const SHARED_REASON = { id: '' };
+const SHARED_FIELDS = ['requestKey', 'reasonId'];
+const SHARED_ANSWERS = ['get /cancel-reasons'];
+/** Their answer names nothing but an id. */
+const ID_ANSWERS = ['get /rooms/{id}/check-in-code'];
 
 /**
  * Every endpoint, with a call that works when all the ids belong to the caller's company. The tests
@@ -84,7 +96,10 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
   'get /equipment/{id}/upcoming-bookings': ({ heldDevice }) => ({
     path: `equipment/${heldDevice}/upcoming-bookings`,
   }),
-  'get /equipment/availability': () => ({ path: 'equipment/availability', query: HOUR }),
+  'get /equipment/availability': ({ meeting }) => ({
+    path: 'equipment/availability',
+    query: { ...HOUR, excludeMeetingId: meeting },
+  }),
   'get /house-rules': () => ({ path: 'house-rules' }),
   'put /house-rules': () => ({ path: 'house-rules', body: { content: 'Giữ yên lặng.' } }),
   'get /meetings': () => ({
@@ -92,6 +107,26 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
     query: { from: '2026-12-29', to: '2026-12-29' },
   }),
   'get /meetings/{id}': ({ meeting }) => ({ path: `meetings/${meeting}` }),
+  'get /rooms/{id}/check-in-code': ({ room }) => ({ path: `rooms/${room}/check-in-code` }),
+  'post /rooms/{id}/check-in-code': ({ room }) => ({ path: `rooms/${room}/check-in-code` }),
+  'post /rooms/{id}/check-in': ({ room, waiting }) => ({
+    path: `rooms/${room}/check-in`,
+    body: { code: `code-${room}`, meetingId: waiting },
+  }),
+  'post /meetings/{id}/check-out': ({ running: id }) => ({ path: `meetings/${id}/check-out` }),
+  'get /cancel-reasons': () => ({ path: 'cancel-reasons' }),
+  'post /meetings/{id}/cancel': ({ meeting }) => ({
+    path: `meetings/${meeting}/cancel`,
+    body: { reasonId: SHARED_REASON.id },
+  }),
+  'put /meetings/{id}/organizer': ({ meeting, person }) => ({
+    path: `meetings/${meeting}/organizer`,
+    body: { version: 1, userId: person },
+  }),
+  'patch /meetings/{id}': ({ meeting, room, type }) => ({
+    path: `meetings/${meeting}`,
+    body: { version: 1, ...HOUR, roomId: room, equipment: [{ typeId: type, count: 1 }] },
+  }),
   'post /meetings': ({ room, type }) => ({
     path: 'meetings',
     body: {
@@ -107,12 +142,12 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
 
 type Paths = ReturnType<typeof describeApi>['paths'];
 
-/** Where an endpoint takes an id. Made by the caller, `requestKey` names nothing. */
+/** Where an endpoint takes the id of something in a company. */
 function idFields(node: unknown, name = ''): string[] {
   if (typeof node !== 'object' || node === null) return [];
   if (Array.isArray(node)) return node.flatMap((item) => idFields(item, name));
   const { format, pattern, in: place } = node as Record<string, unknown>;
-  if (place === 'header' || name === 'requestKey') return [];
+  if (place === 'header' || SHARED_FIELDS.includes(name)) return [];
   if (format === 'uuid' || (typeof pattern === 'string' && pattern.startsWith('^[0-9a-f]{8}'))) {
     return [name];
   }
@@ -131,6 +166,8 @@ function idsIn(name: string): (keyof Ids)[] {
     heldDevice: 'heldDevice',
     meeting: 'meeting',
     person: 'person',
+    waiting: 'waiting',
+    running: 'running',
   };
   const text = (changed: Partial<Ids>) => JSON.stringify(CALLS[name]!({ ...ids, ...changed }, ''));
   return (Object.keys(ids) as (keyof Ids)[]).filter((key) => text({ [key]: 'x' }) !== text({}));
@@ -201,7 +238,26 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       expected: 4,
       deviceIds: [devices[0]!],
     });
+    // Known in advance, and gone with the room when a test names a room of the other company.
+    await db.query(`UPDATE rooms SET check_in_code = 'code-' || id WHERE company_id = $1`, [id]);
+    const later = await addRoom(db, { name: 'Hoa Lan', capacity: 8 });
+    const today = { organizerId: ownerId, title: text('Họp nay'), expected: 2 };
+    const waiting = await addMeeting(db, {
+      ...today,
+      roomId: room.id,
+      start: '2026-12-28 14:00',
+      end: '2026-12-28 15:00',
+    });
+    const running = await addMeeting(db, {
+      ...today,
+      roomId: later.id,
+      start: '2026-12-28 14:00',
+      end: '2026-12-28 15:00',
+      status: 'CHECKED_IN',
+    });
     const ids: Ids = {
+      waiting,
+      running,
       room: room.id,
       type: rows[0]!.id,
       device: devices[1]!,
@@ -215,6 +271,13 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
   beforeAll(async () => {
     running = await startApp({ clock: { now: () => NOW } });
     paths = describeApi(running.app).paths;
+    const reasons = await running.app
+      .get(CompanyDatabases)
+      .open(randomUUID())
+      .selectFrom('cancel_reasons')
+      .select('id')
+      .execute();
+    SHARED_REASON.id = reasons[0]!.id;
   });
   afterAll(() => running.stop());
 
@@ -318,7 +381,9 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
     // The call is a real one: with the same ids Giang gets through.
     const giang = await call(name, build(theirs.ids, theirs.staff.email), b.cookie, b.id);
     expect(giang.status).toBeLessThan(300);
-    if (reads) expect(leaks(giang)).toContain(MARK);
+    if (reads && !SHARED_ANSWERS.includes(name)) {
+      expect(leaks(giang)).toContain(ID_ANSWERS.includes(name) ? theirs.ids.room : MARK);
+    }
   });
 
   it('TC-N1-03 books nothing in a room of another company', async () => {

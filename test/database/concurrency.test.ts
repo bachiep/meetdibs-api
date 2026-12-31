@@ -7,6 +7,7 @@ import type { Meeting } from '../../src/booking/meetings.js';
 import type { DB } from '../../src/platform/database/schema.js';
 import { connectTo } from '../support/company.js';
 import { asAdmin, createTestDatabase } from '../support/database.js';
+import { momentAt } from '../support/moment.js';
 
 const SESSIONS = 50;
 const ROUNDS = 20;
@@ -140,7 +141,7 @@ describe(`${SESSIONS} sessions booking at the same moment`, { timeout: 60_000 },
         bookMeeting(
           databaseOn(sessions[index]!),
           { bookingDaysAhead: 90, bookingMaxUpcoming: 30 },
-          new Date('2027-02-28T09:00:00+07:00'),
+          momentAt(new Date('2027-02-28T09:00:00+07:00')),
           { id: by, email: '', fullName: 'An', roles: ['ORGANIZER'] },
           {
             requestKey: key,

@@ -38,6 +38,8 @@ export async function startApp({ env = {}, controllers = [], clock }: Options = 
     APP_URL: WEB,
     DATABASE_URL: database.url('meetdibs_app'),
     PLATFORM_DATABASE_URL: database.url('meetdibs_platform'),
+    // Tests run the jobs themselves, at the time they set.
+    RUN_JOBS: 'false',
     ...env,
   });
   const app: NestExpressApplication = await createApp(config, {
