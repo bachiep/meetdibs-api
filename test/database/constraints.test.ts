@@ -74,8 +74,8 @@ describe('database constraints', () => {
 
   async function insertMeeting(input: MeetingInput = {}) {
     const result = await db.query<{ id: string }>(
-      `INSERT INTO meetings (organizer_id, title, description, expected_attendees, start_at, end_at, request_key, request_hash)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      `INSERT INTO meetings (organizer_id, title, description, expected_attendees, start_at, end_at, request_key, request_hash, requested_by)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $1) RETURNING id`,
       [
         input.organizer ?? USER,
         input.title ?? 'Test',
@@ -317,7 +317,7 @@ describe('database constraints', () => {
     );
   });
 
-  it('T18 creates one meeting per organizer for a repeated request key', async () => {
+  it('T18 creates one meeting per person for a repeated request key', async () => {
     const request = { requestKey: 'k1', requestHash: 'h1' };
     await insertMeeting(request);
     await expectViolation(() => insertMeeting(request), UNIQUE, 'meetings_request_key');
