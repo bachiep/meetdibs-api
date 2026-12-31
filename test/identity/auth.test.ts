@@ -161,6 +161,41 @@ describe('KT-01 signing in and out', () => {
     expect(await failures(user.accountId)).toBe(5);
   });
 
+  it('AC-KT01-05 stops an address that fails with one email after another', async () => {
+    const user = await owner.addUser();
+    const from = (ip: string, email: string, password: string) => login(email, password, { ip });
+    // An office behind one address: signing in with the right password is never counted.
+    for (let i = 0; i < 6; i++) await from('10.2.0.1', user.email, PASSWORD).expect(200);
+    // Together, because checking a password is slow on purpose.
+    const failed = await Promise.all(
+      Array.from({ length: 100 }, (_, i) => from('10.2.0.1', `${i}@example.test`, 'wrong')),
+    );
+    expect(new Set(failed.map(({ status }) => status))).toEqual(new Set([401]));
+    const blocked = await from('10.2.0.1', user.email, PASSWORD);
+    expect(blocked.status).toBe(429);
+    expect(blocked.body).toMatchObject({ code: 'RATE_LIMITED' });
+    await from('10.2.0.2', user.email, PASSWORD).expect(200);
+    now = new Date(now.getTime() + 15 * 60_000);
+    await from('10.2.0.1', user.email, PASSWORD).expect(200);
+  });
+
+  it('AC-KT01-05 counts the whole IPv6 network of one visitor as one address', async () => {
+    const user = await owner.addUser();
+    const from = (ip: string, password = 'wrong') => login(user.email, password, { ip });
+    // The same network, written in different ways.
+    for (const ip of [
+      '2001:db8:0:7::1',
+      '2001:DB8::7:a:b:c:d',
+      '2001:db8:0:7:ffff::',
+      '2001:0db8:0000:0007::2',
+    ])
+      await from(ip).expect(401);
+    await from('2001:db8:0:7:1:2:3:4').expect(401);
+    await from('2001:db8:0:7::99', PASSWORD).expect(429);
+    await from('2001:db8:0:8::1', PASSWORD).expect(200);
+    await from('::1', PASSWORD).expect(200);
+  });
+
   it('believes only the address added by the proxy', async () => {
     const user = await owner.addUser();
     const statuses: number[] = [];

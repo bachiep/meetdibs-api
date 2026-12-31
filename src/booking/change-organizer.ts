@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { z } from 'zod';
 import { recordAudit } from '../identity/audit-log.js';
 import type { CurrentUser } from '../identity/sessions.js';
@@ -46,9 +47,8 @@ export const changeOrganizer = (
       .updateTable('meetings')
       .set({
         organizer_id: userId,
-        // The key belongs to the person who booked it, and could meet one of the new organizer.
-        request_key: null,
-        request_hash: null,
+        // The key stays with the person who booked it, who may still be sending the request again.
+        requested_by: sql<string>`coalesce(requested_by, organizer_id)`,
         version: version + 1,
         updated_at: now,
       })

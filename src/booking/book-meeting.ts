@@ -1,3 +1,4 @@
+import { sql } from 'kysely';
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { companyUnavailable, type PersonStatus } from '../identity/companies.js';
@@ -23,7 +24,7 @@ const orNull = (text: string | null) => text || null;
 export const NewMeeting = z.strictObject({
   /** Made by the caller for each new meeting, and sent again unchanged when it retries. */
   requestKey: z.uuid(),
-  roomId: z.uuid(),
+  roomId: z.uuid().toLowerCase(),
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).nullable().transform(orNull).default(null),
   startAt: Time,
@@ -66,10 +67,18 @@ export const bookMeeting = (
     const requestHash = createHash('sha256').update(JSON.stringify(request)).digest('hex');
     const earlier = await trx
       .selectFrom('meetings')
-      .select(['id', 'request_hash'])
-      .where('organizer_id', '=', user.id)
+      .select(['id', 'request_hash', 'organizer_id'])
       .where('request_key', '=', requestKey)
+      .where(sql`coalesce(requested_by, organizer_id)`, '=', user.id)
+      .forNoKeyUpdate() // an administrator may be giving it to somebody else
       .executeTakeFirst();
+    // Nothing about the meeting: this person may no longer see it.
+    if (earlier && earlier.organizer_id !== user.id) {
+      throw new AppError(
+        'BOOKING_ALREADY_TRANSFERRED',
+        'Yêu cầu này đã tạo một cuộc họp, hiện do người khác tổ chức.',
+      );
+    }
     if (earlier && earlier.request_hash !== requestHash) {
       throw new AppError('IDEMPOTENCY_CONFLICT', 'Yêu cầu này đã tạo một cuộc họp khác.', {
         meetingId: earlier.id,
@@ -86,6 +95,7 @@ export const bookMeeting = (
       .insertInto('meetings')
       .values({
         organizer_id: user.id,
+        requested_by: user.id,
         title: request.title,
         description: request.description,
         expected_attendees: expectedAttendees,

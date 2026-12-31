@@ -23,6 +23,7 @@
     "openapi": "npm run build && node dist/cli/openapi.js && prettier --write openapi.json",
     "create-admin": "npm run build && node --env-file-if-exists=.env dist/cli/create-admin.js",
     "create-user": "npm run build && node --env-file-if-exists=.env dist/cli/create-user.js",
+    "reset-password": "npm run build && node --env-file-if-exists=.env dist/cli/reset-password.js",
     "db:seed": "npm run build && node --env-file-if-exists=.env dist/cli/seed.js"
   },
   "dependencies": {

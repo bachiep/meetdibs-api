@@ -7,6 +7,7 @@ import { AttemptLimiter } from './attempt-limiter.js';
 import { listMyCompanies, type MyCompanies } from './companies.js';
 import { UNUSABLE_HASH, verifyPassword } from './password.js';
 import { insertSession } from './sessions.js';
+import { networkOf } from './visitor-network.js';
 
 const MAX_FAILURES_IN_A_ROW = 100;
 
@@ -17,6 +18,12 @@ const refused = () => new AppError('UNAUTHENTICATED', 'Email hoặc mật khẩu
 export class AuthService {
   private readonly attempts = new AttemptLimiter({
     max: 5,
+    windowMs: 15 * 60_000,
+    maxKeys: 10_000,
+  });
+  /** One address trying many emails. Wide enough for the people of an office who share it. */
+  private readonly networks = new AttemptLimiter({
+    max: 100,
     windowMs: 15 * 60_000,
     maxKeys: 10_000,
   });
@@ -33,9 +40,12 @@ export class AuthService {
     address: string,
   ): Promise<{ token: string; companies: MyCompanies }> {
     const now = this.clock.now();
-    const key = `${address} ${email}`;
+    const network = networkOf(address);
+    const key = `${network} ${email}`;
     // Counted before the check, so that guesses sent together are all counted.
-    const waitMs = this.attempts.take(key, now.getTime());
+    // The account first: someone who keeps trying one account does not use up the shared address.
+    const waitMs =
+      this.attempts.take(key, now.getTime()) || this.networks.take(network, now.getTime());
     if (waitMs > 0) {
       throw new AppError('RATE_LIMITED', 'Bạn đã nhập sai nhiều lần. Vui lòng thử lại sau.', {
         retryAfterSeconds: Math.ceil(waitMs / 1000),
@@ -61,6 +71,7 @@ export class AuthService {
 
     const signedIn = await this.startSession(account.id, account.password_hash, now);
     this.attempts.clear(key);
+    this.networks.giveBack(network);
     return signedIn;
   }
 

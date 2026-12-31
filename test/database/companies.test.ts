@@ -19,7 +19,6 @@ const GLOBAL_KEYS = [
   // These start from a person or a meeting, which already belongs to one company.
   'equipment_bookings_meeting_equipment_key',
   'meeting_participants_pkey',
-  'meetings_request_key',
   'room_bookings_meeting_key',
   'user_roles_pkey',
 ];
