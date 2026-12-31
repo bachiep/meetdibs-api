@@ -127,6 +127,65 @@ describe('US-02 giving a meeting to another organizer', { timeout: 60_000 }, () 
     expect((await app.refused('post', 'meetings', dung, more)).code).toBe('BOOKING_LIMIT_REACHED');
   });
 
+  describe('AC-US08-07 a request sent again after its meeting was given away', () => {
+    const GIVEN_AWAY = {
+      status: 409,
+      code: 'BOOKING_ALREADY_TRANSFERRED',
+      details: {},
+    };
+    const request = () => ({
+      requestKey: randomUUID(),
+      roomId: shared.rooms.hoaLan.id,
+      title: 'Họp gửi lại',
+      startAt: at('15:00'),
+      endAt: at('16:00'),
+      expectedAttendees: 2,
+    });
+    const book = async (person: Person, body: object) =>
+      (await app.ok('post', 'meetings', person, body)) as Meeting;
+    const transfer = (id: string, version: number, person: Person) =>
+      app.ok('put', `meetings/${id}/organizer`, an, { version, userId: person.id });
+
+    it('makes no second meeting, even when the room is free again, and tells nothing', async () => {
+      const body = request();
+      const { id } = await book(binh, body);
+      await transfer(id, 1, dung);
+      const moved = { version: 2, startAt: at('17:00'), endAt: at('18:00') };
+      await app.ok('patch', `meetings/${id}`, dung, moved);
+      const before = await everything(app.owner.db);
+      expect(await app.refused('post', 'meetings', binh, body)).toMatchObject(GIVEN_AWAY);
+      const changed = { ...body, title: 'Tên khác' };
+      expect(await app.refused('post', 'meetings', binh, changed)).toMatchObject(GIVEN_AWAY);
+      expect(await everything(app.owner.db)).toEqual(before);
+    });
+
+    it('answers with the meeting again once it is given back', async () => {
+      const body = request();
+      const { id } = await book(binh, body);
+      await transfer(id, 1, dung);
+      await transfer(id, 2, binh);
+      expect(await book(binh, body)).toMatchObject({ id, version: 3 });
+    });
+
+    it('leaves the same key free for the new organizer', async () => {
+      const body = request();
+      const { id } = await book(binh, body);
+      await transfer(id, 1, dung);
+      const own = await book(dung, { ...body, roomId: shared.rooms.hoaCuc.id });
+      expect(own.id).not.toBe(id);
+      expect(await app.refused('post', 'meetings', binh, body)).toMatchObject(GIVEN_AWAY);
+    });
+
+    it('knows a meeting booked by the version before, which did not write who asked', async () => {
+      const body = request();
+      const { id } = await book(binh, body);
+      await app.owner.db.query('UPDATE meetings SET requested_by = NULL WHERE id = $1', [id]);
+      expect(await book(binh, body)).toMatchObject({ id });
+      await transfer(id, 1, dung);
+      expect(await app.refused('post', 'meetings', binh, body)).toMatchObject(GIVEN_AWAY);
+    });
+  });
+
   it.each([
     ['UPDATE', 'meetings'],
     ['DELETE', 'meeting_participants'],

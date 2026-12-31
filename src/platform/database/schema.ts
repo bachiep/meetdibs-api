@@ -138,6 +138,7 @@ export interface Meetings {
   organizer_id: string;
   request_hash: string | null;
   request_key: string | null;
+  requested_by: string | null;
   start_at: Timestamp;
   status: Generated<string>;
   title: string;
