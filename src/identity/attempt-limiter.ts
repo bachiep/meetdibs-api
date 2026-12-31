@@ -32,6 +32,12 @@ export class AttemptLimiter {
     return 0;
   }
 
+  /** Takes back one attempt that turned out to be fine, and leaves the others counted. */
+  giveBack(key: string) {
+    const current = this.attempts.get(key);
+    if (current) current.count -= 1;
+  }
+
   clear(key: string) {
     this.attempts.delete(key);
   }
