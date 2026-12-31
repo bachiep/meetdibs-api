@@ -23,7 +23,7 @@ const orNull = (text: string | null) => text || null;
 export const NewMeeting = z.strictObject({
   /** Made by the caller for each new meeting, and sent again unchanged when it retries. */
   requestKey: z.uuid(),
-  roomId: z.uuid(),
+  roomId: z.uuid().toLowerCase(),
   title: z.string().trim().min(1).max(200),
   description: z.string().trim().max(2000).nullable().transform(orNull).default(null),
   startAt: Time,
