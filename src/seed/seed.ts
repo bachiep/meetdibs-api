@@ -51,18 +51,25 @@ export async function seed(
   const passwordHash = await hashPassword(SEED_PASSWORD);
   const made = await platform.transaction().execute((trx) => addCompanies(trx, passwordHash));
   // Each company on its own connection, like the app. One that was interrupted is filled next time.
-  const filled = [];
-  for (const { id, sample, accountIds } of made) {
-    filled.push(await fillCompany(companies.open(id), sample, accountIds, now));
-  }
-  return filled.includes(true) ? 'CREATED' : 'EXISTS';
+  return platform.transaction().execute(async (trx) => {
+    // One command fills them all. Two could each fill one company and both say that they did it.
+    await lockSeed(trx);
+    const filled = [];
+    for (const { id, sample, accountIds } of made) {
+      filled.push(await fillCompany(companies.open(id), sample, accountIds, now));
+    }
+    return filled.includes(true) ? 'CREATED' : 'EXISTS';
+  });
 }
 
 type SampleCompany = (typeof COMPANIES)[number];
 
+const lockSeed = (trx: Transaction<DB>) =>
+  sql`SELECT pg_advisory_xact_lock(hashtext('meetdibs:seed'))`.execute(trx);
+
 /** Accounts, passwords and both companies with their owners; finds them when they are there. */
 async function addCompanies(trx: Transaction<DB>, passwordHash: string) {
-  await sql`SELECT pg_advisory_xact_lock(hashtext('meetdibs:seed'))`.execute(trx);
+  await lockSeed(trx);
   const people = COMPANIES.flatMap((company) => company.people);
   const emails = [...new Set(people.map(({ email }) => email))];
   const readAccounts = async () =>
