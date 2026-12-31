@@ -6,6 +6,7 @@ interface AuditEntry {
   actorId: string | null;
   action:
     | 'ROLES_CHANGED'
+    | 'PASSWORD_RESET'
     | 'ROOM_STATUS_CHANGED'
     | 'EQUIPMENT_STATUS_CHANGED'
     | 'MEETING_CHANGED'
