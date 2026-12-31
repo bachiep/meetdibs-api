@@ -165,16 +165,13 @@ function choose(mine: Mine[], roomId: string, { now }: Moment, meetingId?: strin
     throw new AppError('NOT_FOUND', 'Không tìm thấy cuộc họp.');
   }
   const here = asked.filter((meeting) => meeting.roomId === roomId);
-  const open = here.filter(({ isOpen }) => isOpen);
-  if (open.length > 1) {
+  const choices = here.filter(({ isOpen, status }) => isOpen || status === 'CHECKED_IN');
+  if (choices.length > 1) {
     throw refuse('CHOOSE_MEETING', 'Bạn có hai cuộc họp sát giờ ở phòng này.', {
-      meetings: open.map(({ id, title, startAt, endAt }) => ({ id, title, startAt, endAt })),
+      meetings: choices.map(({ id, title, startAt, endAt }) => ({ id, title, startAt, endAt })),
     });
   }
-  const found =
-    open[0] ??
-    here.find(({ status }) => status === 'CHECKED_IN') ??
-    here.find(({ isReleased }) => isReleased);
+  const found = choices[0] ?? here.find(({ isReleased }) => isReleased);
   if (found) return found;
 
   const late = here.find(({ isLate }) => isLate);
