@@ -65,6 +65,17 @@ describe('the mail service', () => {
     expect(all).toContain('Auto-Submitted: auto-generated');
   });
 
+  it('AC-KT15-01 sends the calendar file as an invitation and as an attachment', async () => {
+    const { url, received } = await startMailServer();
+    const mailer = new SmtpMailer({ url, from: 'no-reply@example.test', requireTls: false });
+    onTestFinished(() => mailer.close());
+    const calendar = { method: 'CANCEL' as const, content: 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n' };
+    await mailer.send({ ...mail, letter: { ...mail.letter, calendar } });
+    const message = received.at(-1)!.replaceAll('\n ', ' ');
+    expect(message).toMatch(/Content-Type: text\/calendar; charset=utf-8; method=CANCEL/i);
+    expect(message).toMatch(/Content-Disposition: attachment; filename=meeting\.ics/i);
+  });
+
   it('does not send in the clear when encryption is required', async () => {
     const { url, received } = await startMailServer();
     const mailer = new SmtpMailer({ url, from: 'no-reply@example.test', requireTls: true });

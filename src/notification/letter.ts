@@ -1,9 +1,16 @@
+/** Lets a calendar program add, move or remove a meeting. */
+export interface CalendarFile {
+  method: 'REQUEST' | 'CANCEL';
+  content: string;
+}
+
 /** What an email says, without how it looks. Every text may come from a person. */
 export interface Letter {
   subject: string;
   /** One paragraph each. */
   lines: string[];
   action?: { label: string; url: string };
+  calendar?: CalendarFile;
 }
 
 const ESCAPES: Record<string, string> = {
