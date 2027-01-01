@@ -79,10 +79,10 @@ export function replaceRoles(
     const added = wanted.filter((role) => !current.includes(role));
     if (removed.length + added.length === 0) return wanted;
     if (removed.includes('ADMIN')) {
+      await requireAnotherAdministrator(trx, userId);
       if (user.id === company.owner_id) {
         throw new AppError('FORBIDDEN', 'Không thể bỏ quyền quản trị của chủ công ty.');
       }
-      await requireAnotherAdministrator(trx, userId);
     }
 
     if (removed.length > 0) {
