@@ -85,7 +85,8 @@ case ${1:-} in
     service=$1 commit=${2:-}
     echo "$commit" | grep -Eqx '[0-9a-f]{40}' || stop 'cần mã commit đủ 40 ký tự'
     new=${IMAGE_PREFIX:-ghcr.io/bachiep/meetdibs}-$service:$commit
-    { grep -v "^$(name "$service")=" "$dir/current" || true; echo "$(name "$service")=$new"; } > "$dir/next"
+    # Sorted, so that the same versions always make the same file: it is compared below.
+    { grep -v "^$(name "$service")=" "$dir/current" || true; echo "$(name "$service")=$new"; } | sort > "$dir/next"
 
     say "Tải $new"
     docker image inspect "$new" >/dev/null 2>&1 || docker pull -q "$new" || stop 'không tải được image'
