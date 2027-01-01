@@ -1,4 +1,3 @@
-import { sql } from 'kysely';
 import { z } from 'zod';
 import { recordAudit } from '../identity/audit-log.js';
 import type { CurrentUser } from '../identity/sessions.js';
@@ -20,7 +19,7 @@ import {
   requireOpen,
   requireSeats,
 } from './reserve.js';
-import { attendees } from './upcoming.js';
+import { countPeople } from './upcoming.js';
 
 const { title, description, startAt, endAt, roomId, expectedAttendees, meetingUrl, equipment } =
   NewMeeting.shape;
@@ -43,8 +42,8 @@ export type MeetingChanges = z.infer<typeof MeetingChanges>;
 const FINISHED: MeetingState[] = ['CANCELLED', 'NO_SHOW', 'ENDED'];
 export const isFinished = ({ state }: Meeting) => FINISHED.includes(state);
 
-/** Locks a meeting for a change by its organizer or an administrator, then reads it. */
-export async function lockOwnMeeting(
+/** Locks a meeting, then reads it, for somebody who may see it. */
+export async function lockMeeting(
   trx: Queryable,
   moment: Moment,
   user: CurrentUser,
@@ -52,7 +51,17 @@ export async function lockOwnMeeting(
 ): Promise<Meeting> {
   // In two steps: read together with the lock, the booking could be older than the meeting.
   await trx.selectFrom('meetings').select('id').where('id', '=', id).forNoKeyUpdate().execute();
-  const meeting = await readMeeting(trx, moment, user, id);
+  return readMeeting(trx, moment, user, id);
+}
+
+/** For a change by the organizer or an administrator. */
+export async function lockOwnMeeting(
+  trx: Queryable,
+  moment: Moment,
+  user: CurrentUser,
+  id: string,
+): Promise<Meeting> {
+  const meeting = await lockMeeting(trx, moment, user, id);
   if (meeting.organizer.id !== user.id && !user.roles.includes('ADMIN')) {
     throw new AppError('FORBIDDEN', 'Chỉ người tổ chức mới làm được việc này.');
   }
@@ -206,16 +215,6 @@ function countByType(equipment: Meeting['equipment']): EquipmentNeed[] {
 const sameNeeds = (a: EquipmentNeed[], b: EquipmentNeed[]) =>
   a.length === b.length &&
   a.every(({ typeId, count }) => b.some((need) => need.typeId === typeId && need.count === count));
-
-/** The number planned, or everyone who has not declined when that is more (BR-22). */
-async function countPeople(trx: Queryable, id: string, expected: number) {
-  const { total } = await trx
-    .selectFrom('meetings as m')
-    .select(attendees(sql`${expected}::integer`).as('total'))
-    .where('m.id', '=', id)
-    .executeTakeFirstOrThrow();
-  return total;
-}
 
 /** They said yes to another hour. Who declined stays so, and keeps no seat (BR-13). */
 async function askAgain(trx: Queryable, id: string) {

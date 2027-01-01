@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -22,8 +23,16 @@ import { bookMeeting, NewMeeting } from './book-meeting.js';
 import { cancelMeeting, Cancellation, CancelReasons, listCancelReasons } from './cancel-meeting.js';
 import { changeMeeting, MeetingChanges } from './change-meeting.js';
 import { changeOrganizer, NewOrganizer } from './change-organizer.js';
-import { listMeetings, Meeting, MeetingList, MeetingsQuery, readMeeting } from './meetings.js';
+import {
+  listMeetings,
+  listUnanswered,
+  Meeting,
+  MeetingList,
+  MeetingsQuery,
+  readMeeting,
+} from './meetings.js';
 import { Moments } from './moment.js';
+import { inviteToMeeting, NewGuests, NewResponse, respond, uninvite } from './participants.js';
 
 @Controller('meetings')
 @Access('SIGNED_IN')
@@ -41,6 +50,13 @@ export class MeetingsController {
     @SignedInUser() user: CurrentUser,
   ) {
     return listMeetings(db, this.moments.current(), user, query);
+  }
+
+  /** Before `:id`, which would take it for an id. */
+  @Get('unanswered')
+  @Returns(MeetingList)
+  unanswered(@CompanyDb() db: Database, @SignedInUser() user: CurrentUser) {
+    return listUnanswered(db, this.moments.current(), user);
   }
 
   @Get(':id')
@@ -87,6 +103,43 @@ export class MeetingsController {
     @SignedInUser() user: CurrentUser,
   ) {
     return cancelMeeting(db, this.moments.current(), user, id, cancellation);
+  }
+
+  @Post(':id/participants')
+  @HttpCode(HttpStatus.OK)
+  @Access(['ORGANIZER', 'ADMIN'])
+  @Returns(Meeting)
+  invite(
+    @CompanyDb() db: Database,
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @Body(new ZodPipe(NewGuests)) guests: NewGuests,
+    @SignedInUser() user: CurrentUser,
+  ) {
+    return inviteToMeeting(db, this.moments.current(), user, id, guests);
+  }
+
+  @Delete(':id/participants/:userId')
+  @Access(['ORGANIZER', 'ADMIN'])
+  @Returns(Meeting)
+  uninvite(
+    @CompanyDb() db: Database,
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @Param('userId', new ZodPipe(z.uuid())) guestId: string,
+    @SignedInUser() user: CurrentUser,
+  ) {
+    return uninvite(db, this.moments.current(), user, id, guestId);
+  }
+
+  /** For whoever was invited, about themselves. */
+  @Put(':id/response')
+  @Returns(Meeting)
+  respond(
+    @CompanyDb() db: Database,
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @Body(new ZodPipe(NewResponse)) response: NewResponse,
+    @SignedInUser() user: CurrentUser,
+  ) {
+    return respond(db, this.moments.current(), user, id, response);
   }
 
   @Put(':id/organizer')

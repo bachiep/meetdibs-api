@@ -1,6 +1,9 @@
+import { sql } from 'kysely';
 import type { Queryable } from '../platform/database/database.js';
 
 type NoticeType =
+  | 'MEETING_INVITED'
+  | 'MEETING_UNINVITED'
   | 'MEETING_MOVED'
   | 'MEETING_CHANGED_BY_ADMIN'
   | 'MEETING_CANCELLED'
@@ -39,6 +42,43 @@ export async function notify(trx: Queryable, userIds: string[], notice: Notice) 
         scheduled_at: new Date(now.getTime() + (settles ? SETTLES_AFTER : 0)),
       })),
     )
+    .execute();
+}
+
+interface DeclinedMeeting {
+  id: string;
+  version: number;
+  organizer: { id: string };
+}
+
+/** For somebody who had said yes: the organizer counts on them. Waits, in case they go back on it. */
+export async function notifyOfDecline(
+  trx: Queryable,
+  now: Date,
+  { id, version, organizer }: DeclinedMeeting,
+  guestId: string,
+) {
+  await trx
+    .insertInto('notifications')
+    .values({
+      user_id: organizer.id,
+      meeting_id: id,
+      type: 'GUEST_DECLINED',
+      dedupe_key: ['GUEST_DECLINED', id, guestId, now.toISOString()].join(':'),
+      payload: JSON.stringify({ version, actorId: guestId }),
+      scheduled_at: new Date(now.getTime() + SETTLES_AFTER),
+    })
+    .execute();
+}
+
+export async function dropDeclineNotice(trx: Queryable, meetingId: string, guestId: string) {
+  await trx
+    .updateTable('notifications')
+    .set({ status: 'CANCELLED' })
+    .where('meeting_id', '=', meetingId)
+    .where('type', '=', 'GUEST_DECLINED')
+    .where('status', '=', 'PENDING')
+    .where(sql`payload ->> 'actorId'`, '=', guestId)
     .execute();
 }
 
