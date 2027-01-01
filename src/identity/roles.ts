@@ -9,7 +9,7 @@ import { recordAudit } from './audit-log.js';
  * transaction ends. The connection sees one company, so this locks that row and no other.
  */
 export async function lockCompany(trx: Queryable) {
-  await trx.selectFrom('companies').select('id').forNoKeyUpdate().executeTakeFirstOrThrow();
+  return trx.selectFrom('companies').select('owner_id').forNoKeyUpdate().executeTakeFirstOrThrow();
 }
 
 /** The caller must hold the company's lock, or two calls could both see the other person. */
@@ -59,7 +59,7 @@ export function replaceRoles(
   const { actorId, userId } = change;
   const wanted = [...change.roles].sort();
   return db.transaction().execute(async (trx) => {
-    await lockCompany(trx);
+    const company = await lockCompany(trx);
     const user = await trx
       .selectFrom('users')
       .select('id')
@@ -78,7 +78,12 @@ export function replaceRoles(
     const removed = current.filter((role) => !wanted.includes(role));
     const added = wanted.filter((role) => !current.includes(role));
     if (removed.length + added.length === 0) return wanted;
-    if (removed.includes('ADMIN')) await requireAnotherAdministrator(trx, userId);
+    if (removed.includes('ADMIN')) {
+      if (user.id === company.owner_id) {
+        throw new AppError('FORBIDDEN', 'Không thể bỏ quyền quản trị của chủ công ty.');
+      }
+      await requireAnotherAdministrator(trx, userId);
+    }
 
     if (removed.length > 0) {
       await trx
