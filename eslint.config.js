@@ -4,7 +4,7 @@ import tseslint from 'typescript-eslint';
 const moduleUses = {
   platform: [],
   notification: ['platform'],
-  identity: ['platform'],
+  identity: ['notification', 'platform'],
   catalog: ['identity', 'platform'],
   booking: ['catalog', 'identity', 'notification', 'platform'],
 };

@@ -9,18 +9,24 @@ import { ZodPipe } from '../platform/http/zod.pipe.js';
 import { SignedInAccount, SignedInUser } from './access.guard.js';
 import { AuthService } from './auth.service.js';
 import { MyCompanies } from './companies.js';
+import { NewPassword } from './password-rules.js';
+import { PasswordService } from './password.service.js';
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from './session-cookie.js';
 import { deleteSession, deleteAccountSessions, CurrentUser } from './sessions.js';
 
+const Email = z.string().trim().toLowerCase().min(1).max(254);
 const LoginInput = z.strictObject({
-  email: z.string().trim().toLowerCase().min(1).max(254),
+  email: Email,
   password: z.string().min(1).max(256),
 });
+const ForgotInput = z.strictObject({ email: Email });
+const ResetInput = z.strictObject({ token: z.string().min(1).max(100), password: NewPassword });
 
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly passwords: PasswordService,
     private readonly config: Config,
     private readonly platform: PlatformDatabase,
   ) {}
@@ -41,6 +47,26 @@ export class AuthController {
     );
     setSessionCookie(response, this.config, token);
     return companies;
+  }
+
+  /** The same answer whether or not the email has an account. */
+  @Post('forgot-password')
+  @HttpCode(204)
+  @Access('PUBLIC')
+  forgotPassword(
+    @Body(new ZodPipe(ForgotInput)) { email }: z.infer<typeof ForgotInput>,
+    @Req() request: Request,
+  ) {
+    this.passwords.askForLink(email, request.ip ?? '');
+  }
+
+  @Post('reset-password')
+  @HttpCode(204)
+  @Access('PUBLIC')
+  async resetPassword(
+    @Body(new ZodPipe(ResetInput)) { token, password }: z.infer<typeof ResetInput>,
+  ) {
+    await this.passwords.reset(token, password);
   }
 
   /** Public, so that signing out also works when the session has already ended. */

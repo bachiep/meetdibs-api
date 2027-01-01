@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCompany } from '../../src/catalog/create-company.js';
+import { hashPassword } from '../../src/identity/password.js';
 import { insertSession } from '../../src/identity/sessions.js';
 import { CompanyDatabases } from '../../src/platform/database/company-databases.js';
 import { PlatformDatabase } from '../../src/platform/database/platform-database.js';
@@ -50,6 +51,16 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
   'post /auth/login': (_, email) => ({ path: 'auth/login', body: { email, password: PASSWORD } }),
   'post /auth/logout': () => ({ path: 'auth/logout' }),
   'post /auth/logout-all': () => ({ path: 'auth/logout-all' }),
+  'post /auth/forgot-password': (_, email) => ({ path: 'auth/forgot-password', body: { email } }),
+  // `fill` gives the person a link whose token is their email.
+  'post /auth/reset-password': (_, email) => ({
+    path: 'auth/reset-password',
+    body: { token: email, password: `${PASSWORD} 2` },
+  }),
+  'post /me/change-password': () => ({
+    path: 'me/change-password',
+    body: { currentPassword: PASSWORD, newPassword: `${PASSWORD} 2` },
+  }),
   'get /auth/me': () => ({ path: 'auth/me' }),
   'get /me/companies': () => ({ path: 'me/companies' }),
   'get /users': () => ({ path: 'users' }),
@@ -204,6 +215,10 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       .transaction()
       .execute(async (trx) => {
         await trx.insertInto('accounts').values({ id: accountId, email }).execute();
+        await trx
+          .insertInto('user_credentials')
+          .values({ account_id: accountId, password_hash: await hashPassword(PASSWORD) })
+          .execute();
         return createCompany(trx, { name, owner: { accountId, email, fullName: owner } });
       });
     const data = await connectOwner(running.database.url('meetdibs_owner'), id);
@@ -229,6 +244,11 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       text('Nội quy'),
     ]);
     const staff = await company.addUser({ roles: ['ORGANIZER'], fullName: text('Dũng') });
+    await db.query(
+      `INSERT INTO account_tokens (account_id, purpose, token_hash, expires_at)
+       VALUES ($1, 'RESET_PASSWORD', sha256(convert_to($2, 'UTF8')), '2026-12-28 14:30+07')`,
+      [staff.accountId, staff.email],
+    );
     const meeting = await addMeeting(db, {
       organizerId: ownerId,
       roomId: room.id,

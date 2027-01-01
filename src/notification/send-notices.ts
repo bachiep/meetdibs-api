@@ -60,12 +60,15 @@ export const sendNextNotice = (
   });
 
 /** Without a mail service nothing waits: old news must not go out the day one is set up. */
-export async function dropNotices(db: Database, now: Date): Promise<number> {
-  const result = await db
-    .updateTable('notifications')
+export async function dropWaiting(
+  db: Database,
+  table: 'notifications' | 'account_emails',
+  now: Date,
+) {
+  await db
+    .updateTable(table)
     .set({ status: 'CANCELLED', last_error: 'NO_MAIL_SERVICE' })
     .where('status', '=', 'PENDING')
     .where('scheduled_at', '<=', now)
-    .executeTakeFirstOrThrow();
-  return Number(result.numUpdatedRows);
+    .execute();
 }

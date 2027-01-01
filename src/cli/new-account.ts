@@ -1,18 +1,19 @@
 import { z } from 'zod';
+import { isCommonPassword, NewPassword } from '../identity/password-rules.js';
 import { hashPassword } from '../identity/password.js';
 import type { Queryable } from '../platform/database/database.js';
 
 export const PersonInput = z.strictObject({
   email: z.string().trim().toLowerCase().pipe(z.email().max(254)),
   fullName: z.string().trim().min(1).max(200),
-  password: z.string().min(15).max(256),
+  password: NewPassword,
 });
 
 /** Slow on purpose, so it is done before a transaction starts. */
-export const prepareAccount = async (email: string, password: string) => ({
-  email,
-  passwordHash: await hashPassword(password),
-});
+export async function prepareAccount(email: string, password: string) {
+  if (isCommonPassword(password, email)) throw new Error('Mật khẩu này quá phổ biến.');
+  return { email, passwordHash: await hashPassword(password) };
+}
 
 export async function insertAccount(
   trx: Queryable,
