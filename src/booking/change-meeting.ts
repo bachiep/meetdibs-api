@@ -172,7 +172,7 @@ export const changeMeeting = (
         ...(isNew.room && { room: room!.name }),
       },
     };
-    const notice = { meetingId: id, version: version + 1 };
+    const notice = { meetingId: id, version: version + 1, now };
     if (moves) {
       await notify(trx, await guestsToTell(trx, id, user.id), {
         ...notice,

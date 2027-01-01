@@ -3,9 +3,10 @@ import tseslint from 'typescript-eslint';
 /** The other modules each module may use, so that no two ever need each other. */
 const moduleUses = {
   platform: [],
+  notification: ['platform'],
   identity: ['platform'],
   catalog: ['identity', 'platform'],
-  booking: ['catalog', 'identity', 'platform'],
+  booking: ['catalog', 'identity', 'notification', 'platform'],
 };
 
 const forbidden = (name, allowed) =>
@@ -73,5 +74,7 @@ export default tseslint.config(
     restrictImports(`src/${name}/**`, name, allowed, !['platform', 'identity'].includes(name)),
   ),
   // A job works for every company, so there is no request to take one from.
-  restrictImports('src/booking/*-job.ts', 'booking', moduleUses.booking, false),
+  ...['booking', 'notification'].map((name) =>
+    restrictImports(`src/${name}/*-job.ts`, name, moduleUses[name], false),
+  ),
 );

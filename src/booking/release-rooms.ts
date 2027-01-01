@@ -60,6 +60,7 @@ const releaseRoom = (db: Database, moment: Moment, id: string) =>
       type: 'ROOM_RELEASED',
       meetingId: id,
       version: meeting.version,
+      now,
       payload: { releasedAt: now },
     });
     return true;

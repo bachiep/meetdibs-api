@@ -1,0 +1,26 @@
+import { Global, Module, type DynamicModule } from '@nestjs/common';
+import type { Config } from '../platform/config.js';
+import { Composers } from './composers.js';
+import { MailJob } from './mail-job.js';
+import { Mailer, SmtpMailer } from './mailer.js';
+
+const noMailer: Mailer = {
+  send: () => Promise.reject(new Error('SMTP_URL is not set')),
+  close: () => undefined,
+};
+
+@Global()
+@Module({})
+export class NotificationModule {
+  static register({ mail }: Config, mailer?: Mailer): DynamicModule {
+    return {
+      module: NotificationModule,
+      providers: [
+        Composers,
+        MailJob,
+        { provide: Mailer, useFactory: () => mailer ?? (mail ? new SmtpMailer(mail) : noMailer) },
+      ],
+      exports: [Composers],
+    };
+  }
+}

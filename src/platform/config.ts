@@ -14,10 +14,25 @@ const Env = z
     CHECKIN_OPEN_BEFORE_MINUTES: z.coerce.number().int().min(0).max(60).default(10),
     CHECKIN_GRACE_MINUTES: z.coerce.number().int().min(1).max(60).default(15),
     RUN_JOBS: z.stringbool().default(true),
+    // Both or neither. Without them nothing is sent. An empty line in .env counts as not set.
+    SMTP_URL: z
+      .literal('')
+      .or(z.url({ protocol: /^smtps?$/ }))
+      .default(''),
+    MAIL_FROM: z.literal('').or(z.email()).default(''),
   })
+  .refine((env) => !env.SMTP_URL === !env.MAIL_FROM, { path: ['MAIL_FROM'] })
   .refine((env) => env.NODE_ENV !== 'production' || env.APP_URL.startsWith('https:'), {
     path: ['APP_URL'],
   });
+
+export interface MailSettings {
+  /** With the user name and password of the mail service. */
+  url: string;
+  from: string;
+  /** Never hand over the password or an email in the clear. */
+  requireTls: boolean;
+}
 
 /** Everything the app reads from its environment. Used as the injection token as well. */
 export abstract class Config {
@@ -37,8 +52,10 @@ export abstract class Config {
   abstract readonly checkInOpensMinutes: number;
   /** How long after the start it is kept for people who have not come. */
   abstract readonly checkInGraceMinutes: number;
-  /** Whether this instance gives rooms back by itself. */
+  /** Whether this instance gives rooms back and sends emails by itself. */
   abstract readonly runJobs: boolean;
+  /** Missing when no mail service is set up. */
+  abstract readonly mail?: MailSettings;
 }
 
 export function loadConfig(source: Record<string, string | undefined>): Config {
@@ -62,5 +79,12 @@ export function loadConfig(source: Record<string, string | undefined>): Config {
     checkInOpensMinutes: env.CHECKIN_OPEN_BEFORE_MINUTES,
     checkInGraceMinutes: env.CHECKIN_GRACE_MINUTES,
     runJobs: env.RUN_JOBS,
+    ...(env.SMTP_URL && {
+      mail: {
+        url: env.SMTP_URL,
+        from: env.MAIL_FROM,
+        requireTls: env.NODE_ENV === 'production',
+      },
+    }),
   };
 }
