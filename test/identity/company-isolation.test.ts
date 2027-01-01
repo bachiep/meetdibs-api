@@ -532,6 +532,15 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
     ]).toEqual([0, 0]);
   });
 
+  it('TC-N1-04 counts only maintenance in the selected company', async () => {
+    const request = { path: 'equipment', query: { status: 'MAINTENANCE' } };
+    await addDevice(a.db, { type: 'Webcam', code: 'Sao', status: 'MAINTENANCE' });
+    const alone = await call('get', request, a.cookie, a.id);
+    expect(alone.body).toMatchObject({ total: 1, items: [{ assetCode: 'Sao' }] });
+    await addDevice(b.db, { type: 'Webcam', code: MARK, status: 'MAINTENANCE' });
+    expect(await call('get', request, a.cookie, a.id)).toEqual(alone);
+  });
+
   it('TC-N1-05 suggests the next asset code of the company', async () => {
     await fill(a, 'Sao', 2);
     await fill(b, MARK, 9);
