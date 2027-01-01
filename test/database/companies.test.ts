@@ -9,6 +9,7 @@ const SHARED = [
   'accounts',
   'cancel_reasons',
   'companies',
+  'privacy_consents',
   'roles',
   'sessions',
   'user_credentials',
@@ -19,11 +20,13 @@ const PLATFORM = [
   'companies',
   'equipment_types',
   'house_rules',
+  'invitations',
   'user_roles',
   'users',
 ];
 /** Unique across all companies on purpose. */
 const GLOBAL_KEYS = [
+  'invitations_token_hash_key', // the link alone must tell which invitation it is
   'rooms_check_in_code_key', // the QR code alone must tell which room it is
   // These start from a person or a meeting, which already belongs to one company.
   'equipment_bookings_meeting_equipment_key',

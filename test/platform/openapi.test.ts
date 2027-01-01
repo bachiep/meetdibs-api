@@ -52,6 +52,7 @@ describe('API description', () => {
       Object.keys(methods).map((method) => `${method} ${path}`),
     );
     expect(found.sort()).toEqual([
+      'delete /api/v1/invitations/{id}',
       'get /api/v1/auth/me',
       'get /api/v1/cancel-reasons',
       'get /api/v1/equipment',
@@ -59,6 +60,7 @@ describe('API description', () => {
       'get /api/v1/equipment/availability',
       'get /api/v1/equipment/{id}/upcoming-bookings',
       'get /api/v1/house-rules',
+      'get /api/v1/invitations',
       'get /api/v1/me/companies',
       'get /api/v1/meetings',
       'get /api/v1/meetings/{id}',
@@ -73,12 +75,17 @@ describe('API description', () => {
       'patch /api/v1/equipment/{id}',
       'patch /api/v1/meetings/{id}',
       'patch /api/v1/rooms/{id}',
+      'post /api/v1/auth/accept-invitation',
       'post /api/v1/auth/forgot-password',
+      'post /api/v1/auth/invitation',
       'post /api/v1/auth/login',
       'post /api/v1/auth/logout',
       'post /api/v1/auth/logout-all',
       'post /api/v1/auth/reset-password',
       'post /api/v1/equipment',
+      'post /api/v1/invitations',
+      'post /api/v1/invitations/{id}/resend',
+      'post /api/v1/me/accept-invitation',
       'post /api/v1/me/change-password',
       'post /api/v1/meetings',
       'post /api/v1/meetings/{id}/cancel',
@@ -104,11 +111,14 @@ describe('API description', () => {
     );
     expect(without.sort()).toEqual([
       'get /api/v1/me/companies',
+      'post /api/v1/auth/accept-invitation',
       'post /api/v1/auth/forgot-password',
+      'post /api/v1/auth/invitation',
       'post /api/v1/auth/login',
       'post /api/v1/auth/logout',
       'post /api/v1/auth/logout-all',
       'post /api/v1/auth/reset-password',
+      'post /api/v1/me/accept-invitation',
       'post /api/v1/me/change-password',
     ]);
   });

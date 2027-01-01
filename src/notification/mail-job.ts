@@ -9,10 +9,12 @@ import { Config } from '../platform/config.js';
 import { CompanyDatabases } from '../platform/database/company-databases.js';
 import { PlatformDatabase } from '../platform/database/platform-database.js';
 import { AccountComposers, Composers } from './composers.js';
+import type { Outcome } from './deliver.js';
 import { Mailer } from './mailer.js';
+import { Outboxes } from './outboxes.js';
 import { describe } from './retry.js';
 import { sendNextAccountEmail } from './send-account-emails.js';
-import { dropWaiting, sendNextNotice, type Outcome } from './send-notices.js';
+import { dropWaiting, sendNextNotice } from './send-notices.js';
 
 const EVERY = 10_000;
 /** The others of that company wait for the next run, so that one company does not hold up the rest. */
@@ -33,6 +35,7 @@ export class MailJob implements OnApplicationBootstrap, BeforeApplicationShutdow
     private readonly config: Config,
     private readonly composers: Composers,
     private readonly accountComposers: AccountComposers,
+    private readonly outboxes: Outboxes,
     private readonly mailer: Mailer,
   ) {}
 
@@ -91,7 +94,12 @@ export class MailJob implements OnApplicationBootstrap, BeforeApplicationShutdow
     const db = this.companies.open(companyId);
     if (!this.config.mail) {
       await dropWaiting(db, 'notifications', this.clock.now());
+      for (const outbox of this.outboxes.all) await outbox.drop(db, this.clock.now());
       return true;
+    }
+    for (const outbox of this.outboxes.all) {
+      const sendNext = () => outbox.sendNext(db, this.mailer, this.clock.now());
+      if (!(await this.sendUpTo(MOST_AT_ONCE, sendNext))) return false;
     }
     return this.sendUpTo(MOST_AT_ONCE, () =>
       sendNextNotice(db, this.composers, this.mailer, this.clock.now()),

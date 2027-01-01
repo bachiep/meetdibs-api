@@ -6,6 +6,8 @@ interface AuditEntry {
   actorId: string | null;
   action:
     | 'ROLES_CHANGED'
+    | 'PERSON_INVITED'
+    | 'INVITATION_WITHDRAWN'
     | 'PASSWORD_RESET'
     | 'PASSWORD_CHANGED'
     | 'ROOM_STATUS_CHANGED'
@@ -14,7 +16,7 @@ interface AuditEntry {
     | 'MEETING_CANCELLED'
     | 'MEETING_ORGANIZER_CHANGED'
     | 'CHECK_IN_CODE_CHANGED';
-  targetType: 'USER' | 'ROOM' | 'EQUIPMENT' | 'MEETING';
+  targetType: 'USER' | 'INVITATION' | 'ROOM' | 'EQUIPMENT' | 'MEETING';
   targetId: string;
   /** Never names, emails or addresses: entries cannot be anonymized later. */
   details: Record<string, string | string[]>;
