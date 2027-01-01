@@ -245,6 +245,41 @@ describe('US-14 equipment', () => {
       await add(webcam({ assetCode: 'W2', name: 'Webcam nhỏ' })).expect(201);
     });
 
+    it('AC-US14-06 counts maintenance across pages, keywords and kinds', async () => {
+      await owner.db.query(
+        `INSERT INTO equipment (equipment_type_id, asset_code, name, status)
+         SELECT $1, 'BT-' || n, 'Camera', 'MAINTENANCE' FROM generate_series(100, 200) AS n`,
+        [types.Webcam],
+      );
+      await addDevice(owner.db, { type: 'Máy chiếu', code: 'BT-MC', status: 'MAINTENANCE' });
+      await addDevice(owner.db, { type: 'Webcam', code: 'BT-ACTIVE' });
+      const filter = { status: 'MAINTENANCE', q: 'bt-', typeId: types.Webcam! };
+      expect(await search({ ...filter, page: 2, pageSize: 100 })).toEqual({
+        codes: ['BT-200'],
+        total: 101,
+        byType: counts(101, 1, 0),
+      });
+      expect((await search({ status: 'MAINTENANCE', pageSize: 1 })).total).toBe(102);
+      expect((await search({ q: 'bt-' })).total).toBe(103);
+      expect((await search({ ...filter, q: 'camera' })).byType).toEqual(counts(101, 0, 0));
+    });
+
+    it('AC-US14-06 rejects unknown status and keeps retired devices private', async () => {
+      await addDevice(owner.db, { type: 'Webcam', code: 'OLD', status: 'INACTIVE' });
+      await addDevice(owner.db, { type: 'Webcam', code: 'HIDDEN', roomId: rooms.phongCu.id });
+      expect((await search({ status: 'INACTIVE' })).codes).toEqual(['OLD']);
+      expect(await search({ status: 'INACTIVE' }, organizer)).toEqual({
+        codes: [],
+        total: 0,
+        byType: counts(0, 0, 0),
+      });
+      expect(await search({ status: 'ACTIVE' }, organizer)).toMatchObject({
+        total: 5,
+        byType: counts(2, 2, 1),
+      });
+      await get('equipment').query({ status: 'BROKEN' }).expect(400);
+    });
+
     it('TC-2-94 finds a part of the code or the name, letter for letter', async () => {
       for (const q of ['w1', 'W1', ' w1 ', 'ống kính']) {
         expect(await search({ q })).toMatchObject({ codes: ['W1'], total: 1 });
