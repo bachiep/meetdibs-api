@@ -85,6 +85,10 @@ export const upcomingInRoom = (
       .$if(overCapacity !== undefined, (query) => query.where(attendees(), '>', overCapacity!)),
   );
 
+/** Meetings this person organizes. */
+export const upcomingOrganizedBy = (db: Queryable, now: Date, organizerId: string) =>
+  read(upcoming(db, now).where('m.organizer_id', '=', organizerId));
+
 /** Meetings that booked this device. Built-in devices are never booked, only their room is. */
 export const upcomingWithDevice = (db: Queryable, now: Date, deviceId: string) =>
   read(

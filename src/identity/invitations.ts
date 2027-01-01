@@ -5,6 +5,7 @@ import { AppError } from '../platform/errors.js';
 import { ROLES } from '../platform/http/access.js';
 import type { PageQuery } from '../platform/http/page.js';
 import { recordAudit } from './audit-log.js';
+import { requireDepartment } from './departments.js';
 
 const HOUR = 60 * 60_000;
 export const INVITATION_HOURS = 72;
@@ -161,16 +162,6 @@ export const invite = (
     }
     return { items };
   });
-
-async function requireDepartment(db: Queryable, id: string) {
-  const department = await db
-    .selectFrom('departments')
-    .select('id')
-    .where('id', '=', id)
-    .where('status', '=', 'ACTIVE')
-    .executeTakeFirst();
-  if (!department) throw new AppError('NOT_FOUND', 'Không tìm thấy phòng ban.');
-}
 
 export const resendInvitation = (db: Database, now: Date, id: string): Promise<void> =>
   db.transaction().execute(async (trx) => {

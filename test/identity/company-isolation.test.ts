@@ -82,6 +82,19 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
     path: 'me/accept-invitation',
     body: { token: `join ${email}`, privacyVersion: PRIVACY_VERSION },
   }),
+  'patch /auth/me': () => ({ path: 'auth/me', body: { fullName: 'Mới' } }),
+  'get /departments': () => ({ path: 'departments' }),
+  'patch /users/{id}': ({ person, department }) => ({
+    path: `users/${person}`,
+    body: { fullName: 'Mới', departmentId: department },
+  }),
+  'put /users/{id}/status': ({ person }) => ({
+    path: `users/${person}/status`,
+    body: { status: 'LOCKED' },
+  }),
+  'get /users/{id}/upcoming-bookings': ({ person }) => ({
+    path: `users/${person}/upcoming-bookings`,
+  }),
   'get /invitations': () => ({ path: 'invitations' }),
   'post /invitations': ({ department }, email) => ({
     path: 'invitations',
@@ -308,6 +321,13 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       start: '2026-12-28 14:00',
       end: '2026-12-28 15:00',
       status: 'CHECKED_IN',
+    });
+    await addMeeting(db, {
+      ...today,
+      organizerId: staff.id,
+      roomId: later.id,
+      start: '2026-12-29 09:00',
+      end: '2026-12-29 10:00',
     });
     const invitedTo = async (host: Company, email: string, token: string) =>
       (

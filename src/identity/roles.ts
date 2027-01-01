@@ -8,12 +8,12 @@ import { recordAudit } from './audit-log.js';
  * Serializes everything that can add or remove an administrator of the company, until the
  * transaction ends. The connection sees one company, so this locks that row and no other.
  */
-async function lockCompany(trx: Queryable) {
+export async function lockCompany(trx: Queryable) {
   await trx.selectFrom('companies').select('id').forNoKeyUpdate().executeTakeFirstOrThrow();
 }
 
 /** The caller must hold the company's lock, or two calls could both see the other person. */
-async function requireAnotherAdministrator(trx: Queryable, userId: string) {
+export async function requireAnotherAdministrator(trx: Queryable, userId: string) {
   const other = await trx
     .selectFrom('users as u')
     .innerJoin('user_roles as ur', 'ur.user_id', 'u.id')
