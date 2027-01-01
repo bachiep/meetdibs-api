@@ -53,6 +53,7 @@ describe('identity tables and the privileges of the two runtime accounts', () =>
     'SELECT account_id FROM user_credentials',
     'SELECT account_id FROM account_emails',
     'SELECT account_id FROM account_tokens',
+    'SELECT account_id FROM privacy_consents',
     'SELECT id FROM sessions',
     'UPDATE companies SET max_users = 1000 WHERE id IS NOT NULL',
     `UPDATE companies SET status = 'ACTIVE' WHERE id IS NOT NULL`,

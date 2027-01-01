@@ -654,7 +654,8 @@ describe('booking a meeting', () => {
         expect(change.status).toBe(200);
         const [outcome] = outcomes([answer]);
         expect(['BOOKED', 'EQUIPMENT_UNAVAILABLE']).toContain(outcome);
-        expect(await written()).toEqual(outcome === 'BOOKED' ? [3, 3, 2, 0] : [2, 2, 1, 0]);
+        // Booked just before it broke: then Dũng is told.
+        expect(await written()).toEqual(outcome === 'BOOKED' ? [3, 3, 2, 1] : [2, 2, 1, 0]);
       });
 
       await owner.db.query(`TRUNCATE meetings CASCADE`);

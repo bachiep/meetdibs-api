@@ -5,6 +5,14 @@
 
 import type { ColumnType } from "kysely";
 
+export type ArrayType<T> = ArrayTypeImpl<T> extends (infer U)[]
+  ? U[]
+  : ArrayTypeImpl<T>;
+
+export type ArrayTypeImpl<T> = T extends ColumnType<infer S, infer I, infer U>
+  ? ColumnType<S[], I[], U[]>
+  : T[];
+
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
@@ -133,6 +141,24 @@ export interface HouseRules {
   updated_by: string | null;
 }
 
+export interface Invitations {
+  asked_at: ArrayType<Timestamp>;
+  attempts: Generated<number>;
+  company_id: Generated<string>;
+  created_at: Timestamp;
+  department_id: string | null;
+  email: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  invited_by: string;
+  last_error: string | null;
+  roles: string[];
+  scheduled_at: Timestamp;
+  sent_at: Timestamp | null;
+  status: Generated<string>;
+  token_hash: Buffer | null;
+}
+
 export interface MeetingParticipants {
   company_id: Generated<string>;
   invited_at: Generated<Timestamp>;
@@ -180,6 +206,13 @@ export interface Notifications {
   status: Generated<string>;
   type: string;
   user_id: string;
+}
+
+export interface PrivacyConsents {
+  accepted_at: Timestamp;
+  account_id: string;
+  id: Generated<string>;
+  version: string;
 }
 
 export interface Roles {
@@ -266,9 +299,11 @@ export interface DB {
   equipment_bookings: EquipmentBookings;
   equipment_types: EquipmentTypes;
   house_rules: HouseRules;
+  invitations: Invitations;
   meeting_participants: MeetingParticipants;
   meetings: Meetings;
   notifications: Notifications;
+  privacy_consents: PrivacyConsents;
   roles: Roles;
   room_bookings: RoomBookings;
   rooms: Rooms;

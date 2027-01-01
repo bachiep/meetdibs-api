@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCompany } from '../../src/catalog/create-company.js';
 import { hashPassword } from '../../src/identity/password.js';
+import { PRIVACY_VERSION } from '../../src/identity/privacy.js';
 import { insertSession } from '../../src/identity/sessions.js';
 import { CompanyDatabases } from '../../src/platform/database/company-databases.js';
 import { PlatformDatabase } from '../../src/platform/database/platform-database.js';
@@ -29,6 +30,8 @@ interface Ids {
   waiting: string;
   /** Of the caller, checked in. */
   running: string;
+  department: string;
+  invitation: string;
 }
 interface Call {
   path: string;
@@ -61,6 +64,33 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
     path: 'me/change-password',
     body: { currentPassword: PASSWORD, newPassword: `${PASSWORD} 2` },
   }),
+  // `fill` makes an invitation for each of these three tokens.
+  'post /auth/invitation': (_, email) => ({
+    path: 'auth/invitation',
+    body: { token: `see ${email}` },
+  }),
+  'post /auth/accept-invitation': (_, email) => ({
+    path: 'auth/accept-invitation',
+    body: {
+      token: `see ${email}`,
+      fullName: 'Mới',
+      password: PASSWORD,
+      privacyVersion: PRIVACY_VERSION,
+    },
+  }),
+  'post /me/accept-invitation': (_, email) => ({
+    path: 'me/accept-invitation',
+    body: { token: `join ${email}`, privacyVersion: PRIVACY_VERSION },
+  }),
+  'get /invitations': () => ({ path: 'invitations' }),
+  'post /invitations': ({ department }, email) => ({
+    path: 'invitations',
+    body: { emails: [`new-${email}`], roles: ['ORGANIZER'], departmentId: department },
+  }),
+  'post /invitations/{id}/resend': ({ invitation }) => ({
+    path: `invitations/${invitation}/resend`,
+  }),
+  'delete /invitations/{id}': ({ invitation }) => ({ path: `invitations/${invitation}` }),
   'get /auth/me': () => ({ path: 'auth/me' }),
   'get /me/companies': () => ({ path: 'me/companies' }),
   'get /users': () => ({ path: 'users' }),
@@ -179,6 +209,8 @@ function idsIn(name: string): (keyof Ids)[] {
     person: 'person',
     waiting: 'waiting',
     running: 'running',
+    department: 'department',
+    invitation: 'invitation',
   };
   const text = (changed: Partial<Ids>) => JSON.stringify(CALLS[name]!({ ...ids, ...changed }, ''));
   return (Object.keys(ids) as (keyof Ids)[]).filter((key) => text({ [key]: 'x' }) !== text({}));
@@ -202,6 +234,8 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
   /** An owns A and Giang owns B. */
   let a: Company;
   let b: Company;
+  /** Invites the owners of both. */
+  let c: Company;
 
   const cookieFor = async (accountId: string) =>
     `session=${await insertSession(running.app.get(PlatformDatabase), accountId, NOW)}`;
@@ -222,7 +256,7 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
         return createCompany(trx, { name, owner: { accountId, email, fullName: owner } });
       });
     const data = await connectOwner(running.database.url('meetdibs_owner'), id);
-    return { id, ownerId, cookie: await cookieFor(accountId), ...data };
+    return { id, ownerId, email, cookie: await cookieFor(accountId), ...data };
   }
 
   /** Both companies get the same names and codes; `mark` tells whose text it is. */
@@ -275,7 +309,25 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       end: '2026-12-28 15:00',
       status: 'CHECKED_IN',
     });
+    const invitedTo = async (host: Company, email: string, token: string) =>
+      (
+        await host.db.query<{ id: string }>(
+          `INSERT INTO invitations (email, roles, invited_by, created_at, expires_at, token_hash,
+                                    asked_at, status, scheduled_at, sent_at)
+           VALUES ($1, '{ORGANIZER}', $2, $4, '2026-12-30', sha256(convert_to($3, 'UTF8')),
+                   '{}', 'SENT', $4, $4)
+           RETURNING id`,
+          [email, host.ownerId, token, NOW],
+        )
+      ).rows[0]!.id;
+    await invitedTo(c, company.email, `join ${staff.email}`);
+    const department = await db.query<{ id: string }>(
+      'INSERT INTO departments (name) VALUES ($1) RETURNING id',
+      [text('Kỹ thuật')],
+    );
     const ids: Ids = {
+      department: department.rows[0]!.id,
+      invitation: await invitedTo(company, `see-${staff.email}`, `see ${staff.email}`),
       waiting,
       running,
       room: room.id,
@@ -304,7 +356,8 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
   beforeEach(async () => {
     a = await openCompany('Sao Mai', 'An');
     b = await openCompany('Bến Xanh', `${MARK} Giang`);
-    return () => Promise.all([a.db.end(), b.db.end()]);
+    c = await openCompany('Cát Vàng', 'Hà');
+    return () => Promise.all([a.db.end(), b.db.end(), c.db.end()]);
   });
 
   /** What the answer says, without what differs between any two answers. */
@@ -314,7 +367,7 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
     cookie: string,
     company: string,
   ) => {
-    const method = name.split(' ')[0] as 'get' | 'post' | 'put' | 'patch';
+    const method = name.split(' ')[0] as 'get' | 'post' | 'put' | 'patch' | 'delete';
     const response = await api(running.server, company)
       [method](`/api/v1/${path}`)
       .set({ Cookie: cookie, Origin: WEB })

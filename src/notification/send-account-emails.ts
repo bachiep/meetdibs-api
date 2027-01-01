@@ -1,8 +1,7 @@
 import type { Database } from '../platform/database/database.js';
 import type { AccountComposers } from './composers.js';
+import { deliver, type Outcome } from './deliver.js';
 import type { Mailer } from './mailer.js';
-import { afterFailure } from './retry.js';
-import type { Outcome } from './send-notices.js';
 
 /** The same as `sendNextNotice`, for the emails that belong to no company. */
 export const sendNextAccountEmail = (
@@ -33,19 +32,11 @@ export const sendNextAccountEmail = (
       .executeTakeFirst();
     if (!row) return 'NOTHING_LEFT';
 
-    const save = (values: object) =>
-      trx.updateTable('account_emails').set(values).where('id', '=', row.id).execute();
-    try {
-      const letter = await composers.get(row.type)(trx, row, now);
-      if (!letter) {
-        await save({ status: 'CANCELLED' });
-        return 'DROPPED';
-      }
-      await mailer.send({ id: row.id, to: row.email, letter });
-    } catch (error) {
-      await save(afterFailure(row.attempts + 1, now, error));
-      return 'NOT_TAKEN';
-    }
-    await save({ status: 'SENT', sent_at: now, last_error: null });
-    return 'SENT';
+    return deliver(
+      mailer,
+      row,
+      now,
+      () => composers.get(row.type)(trx, row, now),
+      (values) => trx.updateTable('account_emails').set(values).where('id', '=', row.id).execute(),
+    );
   });
