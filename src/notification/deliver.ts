@@ -1,3 +1,6 @@
+import { sql, type Transaction } from 'kysely';
+import type { Database } from '../platform/database/database.js';
+import type { DB } from '../platform/database/schema.js';
 import type { Letter } from './letter.js';
 import type { Mailer } from './mailer.js';
 import { afterFailure } from './retry.js';
@@ -9,6 +12,16 @@ interface Waiting {
   email: string;
   attempts: number;
 }
+
+/** The row stays locked while the mail service answers, which may take longer than other work. */
+export const whileSending = (
+  db: Database,
+  send: (trx: Transaction<DB>) => Promise<Outcome>,
+): Promise<Outcome> =>
+  db.transaction().execute(async (trx) => {
+    await sql`SET LOCAL idle_in_transaction_session_timeout = '60s'`.execute(trx);
+    return send(trx);
+  });
 
 /**
  * Hands over one email whose row the caller has locked, so that nobody else sends it too. Stopping

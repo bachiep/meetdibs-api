@@ -1,3 +1,4 @@
+import { setTimeout } from 'node:timers/promises';
 import type { Letter } from '../../src/notification/letter.js';
 import type { Mail, Mailer } from '../../src/notification/mailer.js';
 
@@ -12,15 +13,17 @@ export class TestMailbox implements Mailer {
   readonly mails: Mail[] = [];
   tries = 0;
   isDown = false;
+  /** How long it takes to answer, in milliseconds. */
+  delay = 0;
 
-  send(mail: Mail) {
+  async send(mail: Mail) {
     this.tries += 1;
+    if (this.delay) await setTimeout(this.delay);
     if (this.isDown) {
       const error = new Error(`451 no service for ${mail.to}`);
-      return Promise.reject(Object.assign(error, { code: 'ECONNECTION', responseCode: 451 }));
+      throw Object.assign(error, { code: 'ECONNECTION', responseCode: 451 });
     }
     this.mails.push(mail);
-    return Promise.resolve();
   }
 
   close() {}

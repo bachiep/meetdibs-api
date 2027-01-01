@@ -1,6 +1,6 @@
 import type { Database } from '../platform/database/database.js';
 import type { Composers } from './composers.js';
-import { deliver, type Outcome } from './deliver.js';
+import { deliver, whileSending, type Outcome } from './deliver.js';
 import type { Mailer } from './mailer.js';
 
 /** Sends the notice that has waited longest in one company. */
@@ -10,7 +10,7 @@ export const sendNextNotice = (
   mailer: Mailer,
   now: Date,
 ): Promise<Outcome> =>
-  db.transaction().execute(async (trx) => {
+  whileSending(db, async (trx) => {
     const row = await trx
       .selectFrom('notifications as n')
       .innerJoin('users as u', 'u.id', 'n.user_id')
