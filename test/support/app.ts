@@ -3,6 +3,7 @@ import type { LoggerService, Type } from '@nestjs/common';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
+import type { Mailer } from '../../src/notification/mailer.js';
 import type { Clock } from '../../src/platform/clock.js';
 import { loadConfig } from '../../src/platform/config.js';
 import { COMPANY } from './company.js';
@@ -27,10 +28,11 @@ interface Options {
   env?: Record<string, string>;
   controllers?: Type[];
   clock?: Clock;
+  mailer?: Mailer;
 }
 
 /** The real app on its own database, configured exactly as in production. */
-export async function startApp({ env = {}, controllers = [], clock }: Options = {}) {
+export async function startApp({ env = {}, controllers = [], clock, mailer }: Options = {}) {
   const database = await createTestDatabase();
   const logger = new MemoryLogger();
   const config = loadConfig({
@@ -46,6 +48,7 @@ export async function startApp({ env = {}, controllers = [], clock }: Options = 
     logger,
     controllers,
     ...(clock && { clock }),
+    ...(mailer && { mailer }),
   });
   await app.listen(0, '127.0.0.1');
   return {

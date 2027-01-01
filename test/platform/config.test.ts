@@ -31,6 +31,16 @@ describe('configuration', () => {
     expect(load).not.toThrow(/hunter2/);
   });
 
+  it('needs the mail service and the address together, and encryption in production', () => {
+    expect(loadConfig({ ...valid, SMTP_URL: '', MAIL_FROM: '' }).mail).toBeUndefined();
+    const mail = { SMTP_URL: 'smtp://user:hunter2@mail.test:587', MAIL_FROM: 'a@example.test' };
+    expect(() => loadConfig({ ...valid, SMTP_URL: mail.SMTP_URL })).toThrow(/MAIL_FROM/);
+    expect(() => loadConfig({ ...valid, MAIL_FROM: mail.MAIL_FROM })).toThrow(/MAIL_FROM/);
+    expect(loadConfig({ ...valid, ...mail }).mail).toMatchObject({ requireTls: false });
+    const live = { ...valid, ...mail, NODE_ENV: 'production', APP_URL: 'https://a.test' };
+    expect(loadConfig(live).mail).toMatchObject({ requireTls: true });
+  });
+
   it('requires https in production', () => {
     expect(() => loadConfig({ ...valid, NODE_ENV: 'production' })).toThrow(/APP_URL/);
     const config = loadConfig({
