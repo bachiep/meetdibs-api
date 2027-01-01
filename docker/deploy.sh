@@ -6,23 +6,10 @@
 # When a step fails, the images that were running come back. Migrations are never undone: each one
 # has to work with the code before it.
 set -eu
-umask 077
-root=$(cd "$(dirname "$0")/.." && pwd)
-dir=${MEETDIBS_DIR:?the folder with .env}
+. "$(dirname "$0")/lib.sh"
 wait=${DEPLOY_WAIT:-90}
+lock 0 || stop 'đang có một lần triển khai khác chạy'
 
-say() { echo "== $*"; }
-stop() { echo "LỖI: $*" >&2; exit 1; }
-
-[ -f "$dir/.env" ] || stop "không có $dir/.env"
-exec 9>"$dir/lock"
-flock -n 9 || stop 'đang có một lần triển khai khác chạy'
-touch "$dir/current"
-
-compose() { # state file, arguments
-  state=$1; shift
-  docker compose --env-file "$dir/.env" --env-file "$state" -f "$root/compose.production.yaml" "$@"
-}
 image() { # state file, service
   sed -n "s/^$(name "$2")=//p" "$1"
 }
@@ -55,13 +42,10 @@ check() { # state file, service
     web_reaches_api && curl -fsS "$url/" | grep -q 'id="root"' && echo 'ok   web page'
   fi
 }
-backup() {
-  file=$dir/backups/$(date -u +%Y%m%dT%H%M%SZ)-before-$1.dump
-  mkdir -p "$dir/backups"
-  compose "$dir/next" exec -T db pg_dump -U postgres -Fc meetdibs > "$file" || return 1
-  # Reads all of it: a cut-off file still starts like a good one.
-  compose "$dir/next" exec -T db pg_restore -f /dev/null < "$file" || return 1
-  echo "$file"
+backup() { # label
+  LOCK_HELD=1 "$root/docker/backup.sh" "$1" && return
+  # The copy on this machine is enough to go back; a storage that is down must not stop a fix.
+  [ $? = 2 ] && say 'Chưa có bản ngoài máy, vẫn đi tiếp'
 }
 undo() { # step that failed
   before=$(image "$dir/current" "$service")
@@ -93,7 +77,7 @@ case ${1:-} in
     if [ "$service" = api ]; then
       compose "$dir/next" up -d --wait --wait-timeout "$wait" db || stop 'database không chạy'
       say 'Sao lưu'
-      backup "$commit" || stop 'sao lưu không được, chưa đổi gì'
+      backup "before-$commit" || stop 'sao lưu không được, chưa đổi gì'
       say 'Migration'
       compose "$dir/next" run --rm -T migrate || stop 'migration lỗi, vẫn chạy bản cũ'
     fi
