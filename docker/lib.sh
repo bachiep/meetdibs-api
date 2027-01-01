@@ -14,7 +14,7 @@ compose() { # state file, arguments
   state=$1; shift
   docker compose --env-file "$dir/.env" --env-file "$state" -f "$root/compose.production.yaml" "$@"
 }
-setting() { sed -n "s/^$1=//p" "$dir/.env"; }
+setting() { sed -n "s/^$1=//p" "${2:-$dir/.env}"; } # name, optional file
 
 # Deploying, saving and restoring never run at the same time.
 lock() { # seconds to wait
