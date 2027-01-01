@@ -127,8 +127,17 @@ docker compose --env-file "$MEETDIBS_DIR/.env" --env-file "$MEETDIBS_DIR/current
 - Lỗi ở bước nào thì dừng ở bước đó và tự quay về image đang chạy trước đó. Không chạy ngược migration, nên migration mới phải chạy được với code liền trước.
 - Muốn về bản cũ hơn thì chạy `deploy.sh` với mã commit của bản đó.
 - Chỉ `web` mở cổng, và chỉ trong máy. Nginx của máy chủ phải tự đặt header `X-Real-IP`, ghi đè cái người dùng gửi, vì API đếm số lần sai mật khẩu theo địa chỉ này.
-- Bản sao lưu trước mỗi lần triển khai nằm trong `$MEETDIBS_DIR/backups`, chưa tự xóa.
+- Mỗi lần triển khai API đều sao lưu trước, xem mục dưới. Không gửi được bản ra ngoài thì báo rồi vẫn đi tiếp.
 - Thử cả quy trình trên máy Linux có Docker: `docker/deploy-test.sh <image API> <image web>`.
+
+## Sao lưu
+
+`docker/backup.sh` lưu database vào `$MEETDIBS_DIR/backups`, đọc thử cả tệp, mã hóa bằng [age](https://github.com/FiloSottile/age) rồi gửi một bản ra nơi lưu dạng S3. Bản trong máy tự xóa sau 14 ngày. Máy chủ cần cài gói `age`.
+
+- Đặt các biến `BACKUP_…` và `PING_BACKUP` theo `.env.production.example`. Chưa đặt `BACKUP_URL` thì chỉ có bản trong máy, và không báo là đã xong.
+- Trên nơi lưu: khóa truy cập chỉ có quyền ghi, bật khóa tệp 14 ngày. Ai chiếm được máy chủ cũng không đọc và không xóa được bản đã gửi.
+- `BACKUP_RECIPIENT` là khóa công khai. Khóa giải mã giữ ở hai nơi ngoài máy chủ; mất nó là mất mọi bản sao lưu.
+- Thử cả quy trình trên máy Linux có Docker, age, python3: `docker/backup-test.sh <image API>`.
 
 ## Nâng cấp
 
