@@ -69,6 +69,21 @@ describe('US-19 managing the people of a company', () => {
       )
     ).rows[0]!.id;
 
+  it('TC-N2-45 AC-KT23-06 keeps the owner an administrator when another admin edits roles', async () => {
+    const path = `users/${COMPANY_OWNER}/roles`;
+    await call('put', path, { roles: ['ADMIN', 'ORGANIZER'] }).expect(200);
+    const result = await call('put', path, { roles: ['PARTICIPANT'] });
+    expect(result.status).toBe(403);
+    expect(result.body).toMatchObject({ code: 'FORBIDDEN' });
+    const { rows } = await owner.db.query(
+      `SELECT r.code FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+       WHERE ur.user_id = $1 ORDER BY r.code`,
+      [COMPANY_OWNER],
+    );
+    expect(rows).toEqual([{ code: 'ADMIN' }, { code: 'ORGANIZER' }]);
+    await call('put', path, { roles: ['ADMIN'] }).expect(200);
+  });
+
   it('TC-6-21 AC-US19-01 finds people by name or email, with or without accents', async () => {
     await owner.db.query(`UPDATE users SET email = 'dung@saomai.test' WHERE id = $1`, [dung.id]);
     await addPerson('Đặng Hà', ['PARTICIPANT']);
