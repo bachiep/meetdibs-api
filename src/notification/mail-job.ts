@@ -8,14 +8,15 @@ import { Clock } from '../platform/clock.js';
 import { Config } from '../platform/config.js';
 import { CompanyDatabases } from '../platform/database/company-databases.js';
 import { PlatformDatabase } from '../platform/database/platform-database.js';
-import { Composers } from './composers.js';
+import { AccountComposers, Composers } from './composers.js';
 import { Mailer } from './mailer.js';
 import { describe } from './retry.js';
-import { dropNotices, sendNextNotice } from './send-notices.js';
+import { sendNextAccountEmail } from './send-account-emails.js';
+import { dropWaiting, sendNextNotice, type Outcome } from './send-notices.js';
 
 const EVERY = 10_000;
 /** The others of that company wait for the next run, so that one company does not hold up the rest. */
-const MOST_PER_COMPANY = 50;
+const MOST_AT_ONCE = 50;
 
 /** Sends what is waiting, company by company. */
 @Injectable()
@@ -31,6 +32,7 @@ export class MailJob implements OnApplicationBootstrap, BeforeApplicationShutdow
     private readonly clock: Clock,
     private readonly config: Config,
     private readonly composers: Composers,
+    private readonly accountComposers: AccountComposers,
     private readonly mailer: Mailer,
   ) {}
 
@@ -58,6 +60,8 @@ export class MailJob implements OnApplicationBootstrap, BeforeApplicationShutdow
   private async runOnce() {
     let companies: { id: string }[];
     try {
+      // First, because somebody is waiting for the link to sign in.
+      if (!(await this.sendForAccounts())) return;
       companies = await this.platform.selectFrom('companies').select('id').orderBy('id').execute();
     } catch (error) {
       this.logger.warn(`Skipped this time: ${describe(error)}`);
@@ -73,18 +77,34 @@ export class MailJob implements OnApplicationBootstrap, BeforeApplicationShutdow
     }
   }
 
-  /** False when the mail service does not answer: trying the others now would only take longer. */
-  private async sendFor(companyId: string): Promise<boolean> {
-    const db = this.companies.open(companyId);
+  private async sendForAccounts() {
     if (!this.config.mail) {
-      await dropNotices(db, this.clock.now());
+      await dropWaiting(this.platform, 'account_emails', this.clock.now());
       return true;
     }
-    for (let count = 0; count < MOST_PER_COMPANY && !this.stopping; count++) {
-      const outcome = await sendNextNotice(db, this.composers, this.mailer, this.clock.now());
+    return this.sendUpTo(MOST_AT_ONCE, () =>
+      sendNextAccountEmail(this.platform, this.accountComposers, this.mailer, this.clock.now()),
+    );
+  }
+
+  private async sendFor(companyId: string) {
+    const db = this.companies.open(companyId);
+    if (!this.config.mail) {
+      await dropWaiting(db, 'notifications', this.clock.now());
+      return true;
+    }
+    return this.sendUpTo(MOST_AT_ONCE, () =>
+      sendNextNotice(db, this.composers, this.mailer, this.clock.now()),
+    );
+  }
+
+  /** False when the mail service does not answer: trying the others now would only take longer. */
+  private async sendUpTo(most: number, sendNext: () => Promise<Outcome>): Promise<boolean> {
+    for (let count = 0; count < most && !this.stopping; count++) {
+      const outcome = await sendNext();
       if (outcome === 'NOTHING_LEFT') return true;
       if (outcome === 'NOT_TAKEN') {
-        this.logger.warn({ companyId, notTaken: 1 });
+        this.logger.warn({ notTaken: 1 });
         return false;
       }
     }

@@ -3,7 +3,16 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDatabase, EMPTY } from '../support/database.js';
 
 /** Tables that belong to no company. A new one must be added here on purpose. */
-const SHARED = ['accounts', 'cancel_reasons', 'companies', 'roles', 'sessions', 'user_credentials'];
+const SHARED = [
+  'account_emails',
+  'account_tokens',
+  'accounts',
+  'cancel_reasons',
+  'companies',
+  'roles',
+  'sessions',
+  'user_credentials',
+];
 /** The only tables with company data that `meetdibs_platform` may touch. */
 const PLATFORM = [
   'audit_logs',

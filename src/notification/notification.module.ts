@@ -1,6 +1,6 @@
 import { Global, Module, type DynamicModule } from '@nestjs/common';
 import type { Config } from '../platform/config.js';
-import { Composers } from './composers.js';
+import { AccountComposers, Composers } from './composers.js';
 import { MailJob } from './mail-job.js';
 import { Mailer, SmtpMailer } from './mailer.js';
 
@@ -16,11 +16,12 @@ export class NotificationModule {
     return {
       module: NotificationModule,
       providers: [
+        AccountComposers,
         Composers,
         MailJob,
         { provide: Mailer, useFactory: () => mailer ?? (mail ? new SmtpMailer(mail) : noMailer) },
       ],
-      exports: [Composers],
+      exports: [AccountComposers, Composers],
     };
   }
 }

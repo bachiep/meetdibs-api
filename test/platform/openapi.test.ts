@@ -73,10 +73,13 @@ describe('API description', () => {
       'patch /api/v1/equipment/{id}',
       'patch /api/v1/meetings/{id}',
       'patch /api/v1/rooms/{id}',
+      'post /api/v1/auth/forgot-password',
       'post /api/v1/auth/login',
       'post /api/v1/auth/logout',
       'post /api/v1/auth/logout-all',
+      'post /api/v1/auth/reset-password',
       'post /api/v1/equipment',
+      'post /api/v1/me/change-password',
       'post /api/v1/meetings',
       'post /api/v1/meetings/{id}/cancel',
       'post /api/v1/meetings/{id}/check-out',
@@ -101,9 +104,12 @@ describe('API description', () => {
     );
     expect(without.sort()).toEqual([
       'get /api/v1/me/companies',
+      'post /api/v1/auth/forgot-password',
       'post /api/v1/auth/login',
       'post /api/v1/auth/logout',
       'post /api/v1/auth/logout-all',
+      'post /api/v1/auth/reset-password',
+      'post /api/v1/me/change-password',
     ]);
   });
 

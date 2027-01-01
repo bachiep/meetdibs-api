@@ -251,6 +251,8 @@ describe('separating the companies of an existing installation', () => {
     expect(after.rows).toEqual({
       ...before.rows,
       sessions: 0,
+      account_emails: 0,
+      account_tokens: 0,
       accounts: before.rows.accounts! + 1,
     });
 

@@ -23,10 +23,29 @@ export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AccountEmails {
+  account_id: string;
+  attempts: Generated<number>;
+  created_at: Timestamp;
+  id: Generated<string>;
+  last_error: string | null;
+  scheduled_at: Timestamp;
+  sent_at: Timestamp | null;
+  status: Generated<string>;
+  type: string;
+}
+
 export interface Accounts {
   created_at: Generated<Timestamp>;
   email: string;
   id: Generated<string>;
+}
+
+export interface AccountTokens {
+  account_id: string;
+  expires_at: Timestamp;
+  purpose: string;
+  token_hash: Buffer;
 }
 
 export interface AuditLogs {
@@ -236,6 +255,8 @@ export interface Users {
 }
 
 export interface DB {
+  account_emails: AccountEmails;
+  account_tokens: AccountTokens;
   accounts: Accounts;
   audit_logs: AuditLogs;
   cancel_reasons: CancelReasons;

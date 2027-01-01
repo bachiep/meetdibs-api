@@ -7,6 +7,7 @@ interface AuditEntry {
   action:
     | 'ROLES_CHANGED'
     | 'PASSWORD_RESET'
+    | 'PASSWORD_CHANGED'
     | 'ROOM_STATUS_CHANGED'
     | 'EQUIPMENT_STATUS_CHANGED'
     | 'MEETING_CHANGED'
