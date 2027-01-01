@@ -6,16 +6,18 @@ MeetDibs là nền tảng đặt phòng họp nội bộ, giải quyết hai v�
 
 Repo này là **backend**: API, database và migration. Giao diện ở repo [meetdibs-web](https://github.com/bachiep/meetdibs-web).
 
-**Trạng thái:** đã có đăng nhập, phân quyền, quản lý phòng, thiết bị và nội quy, tìm phòng trống, đặt phòng kèm thiết bị, xem lịch. Chưa có sửa, hủy cuộc họp, check-in và thông báo.
+## Tính năng
 
-## Tính năng dự kiến cho MVP
+Đã có:
 
-- Đặt phòng kèm thiết bị, chặn đặt trùng ngay ở tầng cơ sở dữ liệu
+- Đặt phòng kèm thiết bị, chặn đặt trùng ngay ở tầng cơ sở dữ liệu; sửa, hủy, đổi người tổ chức
 - Tìm phòng trống và gợi ý phòng theo số người, thiết bị
-- Mời người tham dự và thông báo qua email
-- Cập nhật trạng thái phòng theo thời gian thực
-- Check-in/check-out bằng mã QR, tự nhả phòng khi không ai đến
+- Mời người tham dự, phản hồi, gửi email kèm tệp lịch
+- Nhận và trả phòng bằng mã QR, tự nhả phòng khi không ai đến
 - Phân quyền quản trị viên, người đặt lịch, người tham dự
+- Nhiều công ty dùng chung một hệ thống, dữ liệu tách riêng; mời nhân viên qua email
+
+Chưa có: cập nhật trạng thái phòng theo thời gian thực, trợ lý đặt phòng, báo cáo.
 
 ## Công nghệ
 
@@ -24,13 +26,13 @@ Repo này là **backend**: API, database và migration. Giao diện ở repo [me
 | Backend | NestJS (TypeScript) | Module và DI rõ ràng, cùng ngôn ngữ với frontend |
 | Frontend | React + Vite | Ứng dụng tương tác sau đăng nhập, không cần SSR |
 | Cơ sở dữ liệu | PostgreSQL 18 | `EXCLUDE` constraint chặn hai lịch chồng giờ |
-| Realtime | WebSocket (Socket.IO) | Đẩy trạng thái theo phòng, tự kết nối lại |
+| Email | SMTP, hàng đợi trong PostgreSQL | Thư chỉ gửi sau khi dữ liệu đã lưu; đổi nhà cung cấp chỉ đổi cấu hình |
 
 ## Kiến trúc
 
 ```mermaid
 flowchart LR
-  U[Trình duyệt] -->|HTTPS / WebSocket| N[Reverse proxy]
+  U[Trình duyệt] -->|HTTPS| N[Reverse proxy]
   N --> F[Giao diện: meetdibs-web]
   N --> B[API: repo này]
   B --> D[(PostgreSQL 18)]
@@ -46,7 +48,8 @@ src/
   identity/         Đăng nhập, phiên, công ty, người dùng, vai trò, nhật ký đổi quyền
   catalog/          Phòng, thiết bị, hướng dẫn, nội quy
   booking/          Tìm phòng, đặt phòng, lịch, đổi trạng thái phòng và thiết bị
-  cli/              Lệnh chạy tay: migrate, tạo công ty đầu tiên, dữ liệu mẫu, OpenAPI
+  notification/     Gửi email trong hàng đợi, thử lại khi lỗi
+  cli/              Lệnh chạy tay: migrate, tạo công ty, tạo người, đặt lại mật khẩu, dữ liệu mẫu, OpenAPI
   seed/             Dữ liệu mẫu
 migrations/         Thay đổi database, đánh số tăng dần, chỉ thêm tệp mới
 test/               Chia thư mục như src, chạy trên PostgreSQL thật
@@ -102,6 +105,10 @@ npm run db:types:check
 
 Đổi migration thì chạy `npm run db:types` để sinh lại kiểu dữ liệu.
 Thêm hoặc đổi API thì chạy `npm run openapi` để sinh lại `openapi.json`, rồi cập nhật bản chép ở repo `meetdibs-web`.
+
+## Email
+
+Đặt `SMTP_URL` và `MAIL_FROM` trong `.env`. Để trống cả hai thì API vẫn chạy nhưng không gửi thư: thông báo bị hủy chứ không dồn lại, lời mời vào công ty báo gửi không được. Khi phát triển, dùng một hộp thư giả ở máy.
 
 ## Triển khai
 
