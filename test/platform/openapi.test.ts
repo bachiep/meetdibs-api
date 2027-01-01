@@ -55,6 +55,7 @@ describe('API description', () => {
       'delete /api/v1/invitations/{id}',
       'get /api/v1/auth/me',
       'get /api/v1/cancel-reasons',
+      'get /api/v1/departments',
       'get /api/v1/equipment',
       'get /api/v1/equipment-types',
       'get /api/v1/equipment/availability',
@@ -71,10 +72,13 @@ describe('API description', () => {
       'get /api/v1/rooms/{id}/check-in-code',
       'get /api/v1/rooms/{id}/upcoming-bookings',
       'get /api/v1/users',
+      'get /api/v1/users/{id}/upcoming-bookings',
+      'patch /api/v1/auth/me',
       'patch /api/v1/equipment-types/{id}',
       'patch /api/v1/equipment/{id}',
       'patch /api/v1/meetings/{id}',
       'patch /api/v1/rooms/{id}',
+      'patch /api/v1/users/{id}',
       'post /api/v1/auth/accept-invitation',
       'post /api/v1/auth/forgot-password',
       'post /api/v1/auth/invitation',
@@ -99,6 +103,7 @@ describe('API description', () => {
       'put /api/v1/meetings/{id}/organizer',
       'put /api/v1/rooms/{id}/status',
       'put /api/v1/users/{id}/roles',
+      'put /api/v1/users/{id}/status',
     ]);
   });
 

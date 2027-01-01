@@ -1,13 +1,14 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Patch, Post, Req, Res } from '@nestjs/common';
 import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { Config } from '../platform/config.js';
 import { Clock } from '../platform/clock.js';
+import type { Database } from '../platform/database/database.js';
 import { PlatformDatabase } from '../platform/database/platform-database.js';
 import { Access } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
 import { ZodPipe } from '../platform/http/zod.pipe.js';
-import { SignedInAccount, SignedInUser } from './access.guard.js';
+import { CompanyDb, SignedInAccount, SignedInUser } from './access.guard.js';
 import { InvitationView, joinAsNewPerson, viewInvitation } from './accept-invitation.js';
 import { AuthService } from './auth.service.js';
 import { MyCompanies } from './companies.js';
@@ -15,6 +16,7 @@ import { NewPassword } from './password-rules.js';
 import { PasswordService } from './password.service.js';
 import { clearSessionCookie, readSessionCookie, setSessionCookie } from './session-cookie.js';
 import { deleteSession, deleteAccountSessions, CurrentUser } from './sessions.js';
+import { changePerson, FullName } from './users.js';
 
 const Email = z.string().trim().toLowerCase().min(1).max(254);
 const LoginInput = z.strictObject({
@@ -27,10 +29,11 @@ const Token = z.string().min(1).max(100);
 const ViewInput = z.strictObject({ token: Token });
 const JoinInput = z.strictObject({
   token: Token,
-  fullName: z.string().trim().min(1).max(200),
+  fullName: FullName,
   password: NewPassword,
   privacyVersion: z.string().max(40).optional(),
 });
+const NameInput = z.strictObject({ fullName: FullName });
 
 @Controller('auth')
 export class AuthController {
@@ -128,5 +131,18 @@ export class AuthController {
   @Returns(CurrentUser)
   me(@SignedInUser() user: CurrentUser): CurrentUser {
     return user;
+  }
+
+  /** In this company only: each one has its own name for them. */
+  @Patch('me')
+  @Access('SIGNED_IN')
+  @Returns(CurrentUser)
+  async rename(
+    @CompanyDb() db: Database,
+    @SignedInUser() user: CurrentUser,
+    @Body(new ZodPipe(NameInput)) { fullName }: z.infer<typeof NameInput>,
+  ): Promise<CurrentUser> {
+    await changePerson(db, this.clock.now(), user.id, { fullName });
+    return { ...user, fullName };
   }
 }

@@ -69,11 +69,18 @@ describe('US-20 users and roles', () => {
     const admin = await addSignedIn({ roles: ['ADMIN'], fullName: 'Chi' });
     const binh = await owner.addUser({ roles: ['PARTICIPANT', 'ORGANIZER'], fullName: 'Bình' });
     const an = await owner.addUser({ fullName: 'An' });
+    const rest = { status: 'ACTIVE', department: null, isOwner: false };
     const first = await get('users?pageSize=2', admin.cookie).expect(200);
     expect(first.body).toEqual({
       items: [
-        { id: an.id, email: an.email, fullName: 'An', roles: [] },
-        { id: binh.id, email: binh.email, fullName: 'Bình', roles: ['ORGANIZER', 'PARTICIPANT'] },
+        { id: an.id, email: an.email, fullName: 'An', roles: [], ...rest },
+        {
+          id: binh.id,
+          email: binh.email,
+          fullName: 'Bình',
+          roles: ['ORGANIZER', 'PARTICIPANT'],
+          ...rest,
+        },
       ],
       total: 4, // with the owner of the company
     });

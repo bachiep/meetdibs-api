@@ -1,14 +1,23 @@
-import { Body, Controller, Get, Param, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Put, Query } from '@nestjs/common';
 import { z } from 'zod';
+import { Clock } from '../platform/clock.js';
 import type { Database } from '../platform/database/database.js';
 import { Access, ROLES, type Role } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
-import { PageQuery } from '../platform/http/page.js';
 import { ZodPipe } from '../platform/http/zod.pipe.js';
 import { CompanyDb, SignedInUser } from './access.guard.js';
 import { replaceRoles } from './roles.js';
 import type { CurrentUser } from './sessions.js';
-import { listUsers, UserList } from './users.js';
+import {
+  changePerson,
+  listUsers,
+  NewPersonStatus,
+  Person,
+  PersonChange,
+  setPersonStatus,
+  UserList,
+  UserQuery,
+} from './users.js';
 
 const RolesInput = z.strictObject({
   roles: z
@@ -22,10 +31,33 @@ const RolesResult = z.strictObject({ roles: z.array(z.enum(ROLES)) });
 @Controller('users')
 @Access(['ADMIN'])
 export class UsersController {
+  constructor(private readonly clock: Clock) {}
+
   @Get()
   @Returns(UserList)
-  list(@CompanyDb() db: Database, @Query(new ZodPipe(PageQuery)) query: PageQuery) {
+  list(@CompanyDb() db: Database, @Query(new ZodPipe(UserQuery)) query: UserQuery) {
     return listUsers(db, query);
+  }
+
+  @Patch(':id')
+  @Returns(Person)
+  change(
+    @CompanyDb() db: Database,
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @Body(new ZodPipe(PersonChange)) input: PersonChange,
+  ) {
+    return changePerson(db, this.clock.now(), id, input);
+  }
+
+  @Put(':id/status')
+  @Returns(Person)
+  setStatus(
+    @CompanyDb() db: Database,
+    @Param('id', new ZodPipe(z.uuid())) id: string,
+    @Body(new ZodPipe(NewPersonStatus)) input: NewPersonStatus,
+    @SignedInUser() actor: CurrentUser,
+  ) {
+    return setPersonStatus(db, this.clock.now(), actor.id, id, input);
   }
 
   @Put(':id/roles')
