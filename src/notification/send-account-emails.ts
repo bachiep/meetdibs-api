@@ -1,6 +1,6 @@
 import type { Database } from '../platform/database/database.js';
 import type { AccountComposers } from './composers.js';
-import { deliver, type Outcome } from './deliver.js';
+import { deliver, whileSending, type Outcome } from './deliver.js';
 import type { Mailer } from './mailer.js';
 
 /** The same as `sendNextNotice`, for the emails that belong to no company. */
@@ -10,7 +10,7 @@ export const sendNextAccountEmail = (
   mailer: Mailer,
   now: Date,
 ): Promise<Outcome> =>
-  platform.transaction().execute(async (trx) => {
+  whileSending(platform, async (trx) => {
     const row = await trx
       .selectFrom('account_emails as e')
       .innerJoin('accounts as a', 'a.id', 'e.account_id')

@@ -43,6 +43,15 @@ describe('emails about meetings', () => {
       )
     ).rows;
 
+  it('AC-US04-06 waits for a mail service that needs longer than an idle transaction may last', async () => {
+    await moveTo('10:00', '11:00', 1);
+    mailbox.delay = 11_000;
+    const mails = await runAt('2026-12-28 14:05').finally(() => (mailbox.delay = 0));
+    expect(mails).toHaveLength(1);
+    expect(await rows()).toContainEqual({ status: 'SENT', attempts: 0, last_error: null });
+    expect(await runAt('2026-12-28 14:06')).toEqual([]);
+  }, 20_000);
+
   it('TC-6-01 AC-US02-09 sends one email for three moves in a row', async () => {
     await moveTo('10:00', '11:00', 1);
     app.setNow('2026-12-28 14:03:20');

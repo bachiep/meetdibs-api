@@ -1,5 +1,5 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
-import { deliver, type Outcome } from '../notification/deliver.js';
+import { deliver, whileSending, type Outcome } from '../notification/deliver.js';
 import type { Letter } from '../notification/letter.js';
 import type { Mailer } from '../notification/mailer.js';
 import { Outboxes, type Outbox } from '../notification/outboxes.js';
@@ -21,7 +21,7 @@ export class InvitationEmails implements OnModuleInit, Outbox {
   }
 
   sendNext(db: Database, mailer: Mailer, now: Date): Promise<Outcome> {
-    return db.transaction().execute(async (trx) => {
+    return whileSending(db, async (trx) => {
       const row = await trx
         .selectFrom('invitations as i')
         .innerJoin('companies as c', 'c.id', 'i.company_id')
