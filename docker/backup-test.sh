@@ -2,77 +2,17 @@
 # Tries the backup and the way back for real, in a project of its own: backup-test.sh <API image>
 # Needs a Linux Docker, age and python3. Everything it makes is removed at the end.
 set -eu
-root=$(cd "$(dirname "$0")/.." && pwd)
-MEETDIBS_DIR=$(mktemp -d)
-export MEETDIBS_DIR COMPOSE_PROJECT_NAME=meetdibs-backup-test
-storage=meetdibs-backup-test-storage
-log=$MEETDIBS_DIR/log
-pings=$MEETDIBS_DIR/pings
-touch "$pings"
-
-production() {
-  docker compose --env-file "$MEETDIBS_DIR/.env" --env-file "$MEETDIBS_DIR/current" \
-    -f "$root/compose.production.yaml" "$@"
-}
-cleanup() {
-  code=$?
-  [ $code = 0 ] || { cat "$log"; production logs --no-color --tail 20; docker logs --tail 20 $storage; }
-  kill "${listener:-}" 2>/dev/null || true
-  docker rm -f $storage >/dev/null 2>&1 || true
-  production down -v >/dev/null 2>&1 || true
-  rm -rf "$MEETDIBS_DIR"
-}
-trap cleanup EXIT
-
-run() { script=$1; shift; "$root/docker/$script" "$@" > "$log" 2>&1; }
-fails() { # expected reason, script, arguments
-  reason=$1; shift
-  if run "$@"; then echo "FAIL expected a failure: $reason"; exit 1; fi
-  grep -q "$reason" "$log" || { echo "FAIL expected: $reason"; exit 1; }
-}
-is() { # name, expected, actual
-  [ "$2" = "$3" ] || { echo "FAIL $1: expected $2, got $3"; exit 1; }
-  echo "ok   $1"
-}
-query() { production exec -T db psql -U postgres -d "${2:-meetdibs}" -Atc "$1"; }
-setting() { # name, value
-  sed -i "/^$1=/d" "$MEETDIBS_DIR/.env"
-  echo "$1=$2" >> "$MEETDIBS_DIR/.env"
-}
-last_ping() { tail -n 1 "$pings"; }
-files() { find "$1" -type f -name "$2" | wc -l | tr -d ' '; }
-
-# Stands in for healthchecks.io: writes down which address was called, and what was sent.
-python3 - "$pings" <<'PY' &
-import http.server, sys
-class Listener(http.server.BaseHTTPRequestHandler):
-    def do_POST(self):
-        text = self.rfile.read(int(self.headers.get('Content-Length', 0))).decode()
-        with open(sys.argv[1], 'a') as pings:
-            pings.write(f'{self.path} {text}'.strip() + '\n')
-        self.send_response(200)
-        self.end_headers()
-    def log_message(self, *_):
-        pass
-http.server.HTTPServer(('127.0.0.1', 18097), Listener).serve_forever()
-PY
-listener=$!
+COMPOSE_PROJECT_NAME=meetdibs-backup-test
+listen_port=18097
+. "$(dirname "$0")/test-lib.sh"
 
 # Checks signatures like the real storage does.
-docker run -d --name $storage -p 127.0.0.1:18098:7070 --entrypoint sh \
+docker run -d --name "$storage" -p 127.0.0.1:18098:7070 --entrypoint sh \
   ghcr.io/versity/versitygw:v1.12.0 -c \
   'mkdir -p /data/copies && exec versitygw --access test-id --secret test-key --region test-1 --port :7070 posix /data' >/dev/null
-stored() { docker exec $storage sh -c "ls /data/copies | grep -v '^\.' || true"; }
+stored() { docker exec "$storage" sh -c "ls /data/copies | grep -v '^\.' || true"; }
 
-secret=$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')
-sed "s/change-me/$secret/" "$root/.env.production.example" > "$MEETDIBS_DIR/.env"
-echo "API_IMAGE=$1" > "$MEETDIBS_DIR/current"
-production up -d --wait db >/dev/null 2>&1
-production run --rm -T migrate >/dev/null 2>&1
-production run --rm -T -e NODE_ENV=test \
-  -e "DATABASE_URL=postgresql://meetdibs_app:$secret@db:5432/meetdibs" \
-  -e "PLATFORM_DATABASE_URL=postgresql://meetdibs_platform:$secret@db:5432/meetdibs" \
-  migrate node dist/cli/seed.js >/dev/null
+start_database "$1"
 query "INSERT INTO accounts (email) VALUES ('kept@example.test')" >/dev/null
 
 run backup.sh

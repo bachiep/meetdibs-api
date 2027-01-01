@@ -152,6 +152,26 @@ docker/restore.sh switch                               # hỏi lại rồi mới
 
 Thử cả quy trình trên máy Linux có Docker, age, python3: `docker/backup-test.sh <image API>`.
 
+## Cảnh báo
+
+Máy chủ gửi tín hiệu tới ba địa chỉ của một dịch vụ canh như healthchecks.io, khai ở `PING_…` trong `.env`. Dịch vụ báo khi nhận tin lỗi, hoặc khi im lặng quá lâu.
+
+| Tín hiệu | Lúc nào | Nghĩa là | Đặt ở dịch vụ canh: chu kỳ, chờ thêm |
+|---|---|---|---|
+| `PING_ALIVE` | Mỗi phút | Qua tên miền thật vẫn tới được API, API báo sẵn sàng | 1 phút, 5 phút |
+| `PING_STATE` | Mỗi 5 phút | Ổ đĩa, bộ nhớ dưới 80%; thư không kẹt, không hỏng; ít lỗi 500; không có lượt đặt chồng giờ | 5 phút, 10 phút |
+| `PING_BACKUP` | 02:00 mỗi đêm và mỗi lần triển khai API | Bản sao lưu đã nằm ở nơi lưu ngoài | 1 ngày, 2 giờ |
+
+Cài lịch chạy, cần quyền root:
+
+```sh
+docker/timers.sh
+systemctl daemon-reload
+systemctl enable --now meetdibs-backup.timer meetdibs-alive.timer meetdibs-state.timer
+```
+
+Xem lỗi bằng `journalctl -u 'meetdibs-*'`. Thử bằng cách làm hỏng từng thứ: `docker/watch-test.sh <image API> <image web>`.
+
 ## Nâng cấp
 
 ### Từ bản một công ty lên bản nhiều công ty (migration `0009`)
