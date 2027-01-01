@@ -20,11 +20,12 @@ export const rolesOf = (userId: RawBuilder<unknown>) => sql<Role[]>`ARRAY(
   SELECT r.code FROM user_roles ur JOIN roles r ON r.id = ur.role_id
   WHERE ur.user_id = ${userId} ORDER BY r.code)`;
 
-const hashToken = (token: string) => createHash('sha256').update(token).digest();
+export const newToken = () => randomBytes(32).toString('base64url');
+export const hashToken = (token: string) => createHash('sha256').update(token).digest();
 
 /** Returns the only copy of the token; the database keeps its hash. */
 export async function insertSession(db: Queryable, accountId: string, now: Date): Promise<string> {
-  const token = randomBytes(32).toString('base64url');
+  const token = newToken();
   await db
     .insertInto('sessions')
     .values({
@@ -55,8 +56,12 @@ export async function deleteSession(db: Queryable, token: string) {
   await db.deleteFrom('sessions').where('token_hash', '=', hashToken(token)).execute();
 }
 
-export async function deleteAccountSessions(db: Queryable, accountId: string) {
-  await db.deleteFrom('sessions').where('account_id', '=', accountId).execute();
+export async function deleteAccountSessions(db: Queryable, accountId: string, except?: string) {
+  await db
+    .deleteFrom('sessions')
+    .where('account_id', '=', accountId)
+    .$if(except !== undefined, (rest) => rest.where('token_hash', '<>', hashToken(except!)))
+    .execute();
 }
 
 export async function deleteExpiredSessions(db: Queryable, now: Date): Promise<number> {

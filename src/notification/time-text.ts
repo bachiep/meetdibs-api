@@ -10,6 +10,9 @@ const dayOf = (time: Date) => {
   return `${DAYS[day.getUTCDay()]} ${two(day.getUTCDate())}/${two(day.getUTCMonth() + 1)}/${day.getUTCFullYear()}`;
 };
 
+/** "14:03, Thứ 2 28/12/2026" */
+export const timeText = (time: Date) => `${hourOf(time)}, ${dayOf(time)}`;
+
 /** "09:00–10:00, Thứ 3 29/12/2026", with both days when it goes past midnight. */
 export const periodText = (startAt: Date, endAt: Date) =>
   dayOf(startAt) === dayOf(endAt)

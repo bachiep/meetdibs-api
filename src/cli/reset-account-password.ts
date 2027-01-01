@@ -1,7 +1,6 @@
 import { sql } from 'kysely';
 import type { z } from 'zod';
-import { recordAudit } from '../identity/audit-log.js';
-import { deleteAccountSessions } from '../identity/sessions.js';
+import { savePassword } from '../identity/save-password.js';
 import type { Database } from '../platform/database/database.js';
 import { PersonInput, prepareAccount } from './new-account.js';
 
@@ -21,33 +20,12 @@ export async function resetPassword(
       .where(sql`lower(email)`, '=', email)
       .executeTakeFirst();
     if (!account) throw new Error('Không có tài khoản nào dùng email này.');
-    const changed = {
-      password_hash: passwordHash,
-      failed_attempts: 0,
-      password_changed_at: sql<Date>`now()`,
-    };
-    await trx
-      .insertInto('user_credentials')
-      .values({ account_id: account.id, ...changed })
-      .onConflict((conflict) => conflict.column('account_id').doUpdateSet(changed))
-      .execute();
-    await deleteAccountSessions(trx, account.id);
-
-    const people = await trx
-      .selectFrom('users')
-      .select(['id', 'company_id'])
-      .where('account_id', '=', account.id)
-      .execute();
-    for (const person of people) {
-      // Until the next one, new rows belong to this company.
-      await sql`SELECT set_config('app.company_id', ${person.company_id}, true)`.execute(trx);
-      await recordAudit(trx, {
-        actorId: null,
-        action: 'PASSWORD_RESET',
-        targetType: 'USER',
-        targetId: person.id,
-        details: {},
-      });
-    }
+    await savePassword(trx, {
+      accountId: account.id,
+      passwordHash,
+      now: new Date(),
+      action: 'PASSWORD_RESET',
+      byOwner: false,
+    });
   });
 }

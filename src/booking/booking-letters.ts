@@ -4,7 +4,7 @@ import { Composers, type Compose, type Notice } from '../notification/composers.
 import type { Letter } from '../notification/letter.js';
 import { Config } from '../platform/config.js';
 import type { Queryable } from '../platform/database/database.js';
-import { hourOf, periodText } from './letter-text.js';
+import { hourOf, periodText } from '../notification/time-text.js';
 import { meetingsCountingOn } from './maintenance.js';
 
 const When = z.iso.datetime().transform((text) => new Date(text));

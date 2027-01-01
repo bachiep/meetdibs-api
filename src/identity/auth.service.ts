@@ -3,13 +3,13 @@ import { sql } from 'kysely';
 import { Clock } from '../platform/clock.js';
 import { PlatformDatabase } from '../platform/database/platform-database.js';
 import { AppError } from '../platform/errors.js';
+import { queueAccountEmail } from './account-emails.js';
 import { AttemptLimiter } from './attempt-limiter.js';
 import { listMyCompanies, type MyCompanies } from './companies.js';
 import { UNUSABLE_HASH, verifyPassword } from './password.js';
+import { MAX_FAILURES_IN_A_ROW } from './password-rules.js';
 import { insertSession } from './sessions.js';
 import { networkOf } from './visitor-network.js';
-
-const MAX_FAILURES_IN_A_ROW = 100;
 
 // One message for every reason, so that it does not tell which emails have an account.
 const refused = () => new AppError('UNAUTHENTICATED', 'Email hoặc mật khẩu không đúng.');
@@ -61,11 +61,15 @@ export class AuthService {
     const matches = await verifyPassword(password, account?.password_hash ?? UNUSABLE_HASH);
     if (!account) throw refused();
     if (!matches) {
-      await this.platform
+      const failed = await this.platform
         .updateTable('user_credentials')
         .set({ failed_attempts: sql`failed_attempts + 1` })
         .where('account_id', '=', account.id)
-        .execute();
+        .returning('failed_attempts as times')
+        .executeTakeFirst();
+      if (failed?.times === MAX_FAILURES_IN_A_ROW) {
+        await queueAccountEmail(this.platform, account.id, 'PASSWORD_CLOSED', now);
+      }
       throw refused();
     }
 
