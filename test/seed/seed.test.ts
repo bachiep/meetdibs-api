@@ -53,6 +53,34 @@ describe('TK-09 sample data', () => {
     expect(await totals()).toEqual(first);
   });
 
+  it('says that one command made it, when another starts between its two companies', async () => {
+    let opened = 0;
+    let other: Promise<string> | undefined;
+    const companies = {
+      open(id: string) {
+        const company = db.companies.open(id);
+        if (++opened === 2) {
+          other = seed(db, MONDAY_MORNING, 'development');
+          // The other one goes first if it can. It cannot when it has to wait for this command.
+          const turn = Promise.race([other, new Promise((done) => setTimeout(done, 1_500))]);
+          const begin = company.transaction.bind(company);
+          company.transaction = () => {
+            const transaction = begin();
+            const execute = transaction.execute.bind(transaction);
+            transaction.execute = async (work) => {
+              await turn;
+              return execute(work);
+            };
+            return transaction;
+          };
+        }
+        return company;
+      },
+    };
+    expect(await seed({ ...db, companies }, MONDAY_MORNING, 'development')).toBe('CREATED');
+    expect(await other).toBe('EXISTS');
+  });
+
   it('TC-2-24 gives each company its kinds of equipment and shares the cancel reasons', async () => {
     const lists = async () => [await count('equipment_types'), await count('cancel_reasons')];
     expect(await lists()).toEqual([0, 5]);

@@ -133,12 +133,10 @@ describe('changing the status of rooms and equipment', () => {
   });
 
   it('AC-US11-03 counts everyone who has not declined, and the organizer once', async () => {
-    const guests = await Promise.all(
-      (['PENDING', 'ACCEPTED', 'DECLINED'] as const).map(async (response) => ({
-        id: (await owner.addUser({ password: false })).id,
-        response,
-      })),
-    );
+    const guests: { id: string; response: 'PENDING' | 'ACCEPTED' | 'DECLINED' }[] = [];
+    for (const response of ['PENDING', 'ACCEPTED', 'DECLINED'] as const) {
+      guests.push({ id: (await owner.addUser({ password: false })).id, response });
+    }
     const id = await addMeeting(owner.db, {
       organizerId: binh.id,
       roomId: rooms.hoaDao.id,
