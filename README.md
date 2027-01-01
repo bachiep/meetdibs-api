@@ -137,7 +137,20 @@ docker compose --env-file "$MEETDIBS_DIR/.env" --env-file "$MEETDIBS_DIR/current
 - Đặt các biến `BACKUP_…` và `PING_BACKUP` theo `.env.production.example`. Chưa đặt `BACKUP_URL` thì chỉ có bản trong máy, và không báo là đã xong.
 - Trên nơi lưu: khóa truy cập chỉ có quyền ghi, bật khóa tệp 14 ngày. Ai chiếm được máy chủ cũng không đọc và không xóa được bản đã gửi.
 - `BACKUP_RECIPIENT` là khóa công khai. Khóa giải mã giữ ở hai nơi ngoài máy chủ; mất nó là mất mọi bản sao lưu.
-- Thử cả quy trình trên máy Linux có Docker, age, python3: `docker/backup-test.sh <image API>`.
+
+Khôi phục, trên máy đang chạy hoặc máy mới đã `deploy.sh api`:
+
+```sh
+docker/restore.sh prepare <tệp .dump hoặc .dump.age>   # dựng vào database riêng, in số dòng từng bảng
+docker/restore.sh switch                               # hỏi lại rồi mới đổi sang, giữ nguyên database cũ
+```
+
+- Với tệp `.age`, lệnh hỏi khóa giải mã và không lưu khóa lại.
+- Phiên đăng nhập, mã đặt lại mật khẩu và lời mời cũ bị xóa hiệu lực, thư đang chờ bị hủy. Nếu không, thứ đã dùng hoặc đã thu hồi sẽ sống lại.
+- Migration còn thiếu tự chạy. API không chạy được với dữ liệu đó thì tự quay về database trước.
+- Phải làm tay: khóa lại người bị khóa sau lúc sao lưu, báo người dùng phần đã mất và mật khẩu quay về bản cũ.
+
+Thử cả quy trình trên máy Linux có Docker, age, python3: `docker/backup-test.sh <image API>`.
 
 ## Nâng cấp
 
