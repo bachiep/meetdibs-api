@@ -1,10 +1,12 @@
 import { Injectable, type OnModuleInit } from '@nestjs/common';
 import { z } from 'zod';
 import { Composers, type Compose, type Notice } from '../notification/composers.js';
-import type { Letter } from '../notification/letter.js';
+import type { CalendarFile, Letter } from '../notification/letter.js';
 import { Config } from '../platform/config.js';
 import type { Queryable } from '../platform/database/database.js';
 import { hourOf, periodText } from '../notification/time-text.js';
+import { calendarFile } from './calendar-file.js';
+import type { Guest } from './guests.js';
 import { meetingsCountingOn } from './maintenance.js';
 
 const When = z.iso.datetime().transform((text) => new Date(text));
@@ -36,6 +38,7 @@ const FIELD_NAMES: Record<string, string> = {
   participants: 'người được mời',
 };
 const MOST_LISTED = 10;
+const ANSWER_ON_WEB = 'Trả lời trong ứng dụng lịch không có tác dụng với MeetDibs.';
 
 async function findMeeting(db: Queryable, { meetingId }: Notice) {
   if (!meetingId) throw new Error('This notice needs a meeting');
@@ -50,6 +53,7 @@ async function findMeeting(db: Queryable, { meetingId }: Notice) {
       'm.start_at as startAt',
       'm.end_at as endAt',
       'm.status',
+      'm.version',
       'm.organizer_id as organizerId',
       'o.full_name as organizer',
       'r.name as room',
@@ -155,6 +159,37 @@ export class BookingLetters implements OnModuleInit {
     return meeting.status === 'CANCELLED' || meeting.endAt <= now ? undefined : meeting;
   }
 
+  /** For the calendar of this person. It shows their last answer, if they are still invited. */
+  private async calendar(
+    db: Queryable,
+    notice: Notice,
+    now: Date,
+    method: CalendarFile['method'],
+    meeting: Found,
+  ): Promise<CalendarFile> {
+    const guest = await db
+      .selectFrom('users as u')
+      .leftJoin('meeting_participants as p', (join) =>
+        join.onRef('p.user_id', '=', 'u.id').on('p.meeting_id', '=', meeting.id),
+      )
+      .select((eb) => [
+        'u.full_name as fullName',
+        'u.email',
+        eb.ref('p.response').$castTo<Guest['response'] | null>().as('response'),
+      ])
+      .where('u.id', '=', notice.userId)
+      .executeTakeFirstOrThrow();
+    return calendarFile({
+      ...meeting,
+      method,
+      sequence: meeting.version,
+      now,
+      guest: { ...guest, response: guest.response ?? 'PENDING' },
+      from: this.config.mail!.from, // letters are only written when there is a mail service
+      url: this.link(notice).url,
+    });
+  }
+
   private readonly invited: Compose = async (db, notice, now) => {
     const meeting = await this.coming(db, notice, now);
     if (!meeting || !(await isGuest(db, notice))) return undefined;
@@ -163,9 +198,10 @@ export class BookingLetters implements OnModuleInit {
       lines: [
         `${meeting.organizer} mời bạn dự cuộc họp "${meeting.title}".`,
         where(meeting),
-        'Mở cuộc họp và bấm Đồng ý hoặc Từ chối để người tổ chức biết.',
+        `Mở cuộc họp và bấm Đồng ý hoặc Từ chối để người tổ chức biết. ${ANSWER_ON_WEB}`,
       ],
       action: this.link(notice, 'Xem và trả lời'),
+      calendar: await this.calendar(db, notice, now, 'REQUEST', meeting),
     };
   };
 
@@ -178,6 +214,7 @@ export class BookingLetters implements OnModuleInit {
         `Bạn không cần dự cuộc họp "${meeting.title}" do ${meeting.organizer} tổ chức nữa.`,
         where(meeting),
       ],
+      calendar: await this.calendar(db, notice, now, 'CANCEL', meeting),
     };
   };
 
@@ -208,9 +245,12 @@ export class BookingLetters implements OnModuleInit {
         `Cuộc họp "${meeting.title}" do ${meeting.organizer} tổ chức đã thay đổi.`,
         where(meeting),
         ...(old.time || old.room ? [was.filter(Boolean).join('\n')] : []),
-        ...(old.asksAgain ? ['Giờ họp đã đổi, vui lòng trả lời lại trên trang cuộc họp.'] : []),
+        ...(old.asksAgain
+          ? [`Giờ họp đã đổi, vui lòng trả lời lại trên trang cuộc họp. ${ANSWER_ON_WEB}`]
+          : []),
       ],
       action: this.link(notice),
+      calendar: await this.calendar(db, notice, now, 'REQUEST', meeting),
     };
   };
 
@@ -250,6 +290,8 @@ export class BookingLetters implements OnModuleInit {
         reasonText(payload),
       ],
       action: this.link(notice),
+      // The organizer was never sent the event.
+      ...(!byAdmin && { calendar: await this.calendar(db, notice, now, 'CANCEL', meeting) }),
     };
   };
 

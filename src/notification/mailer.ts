@@ -39,6 +39,7 @@ export class SmtpMailer implements Mailer {
       messageId: `<${id}@${this.domain}>`,
       headers: { 'Auto-Submitted': 'auto-generated' },
       ...renderLetter(letter),
+      ...(letter.calendar && { icalEvent: { ...letter.calendar, filename: 'meeting.ics' } }),
     });
   }
 

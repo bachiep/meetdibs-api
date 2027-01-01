@@ -30,7 +30,7 @@ const PEOPLE = {
   chi: ['PARTICIPANT', 'Chi'],
 } as const;
 
-type Method = 'get' | 'post' | 'put' | 'patch';
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
 /** The app with the people, rooms and devices that the test cases about meetings share. */
 export async function startMeetingApp(env: Record<string, string> = {}, mailer?: Mailer) {
