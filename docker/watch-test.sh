@@ -80,6 +80,11 @@ query "ALTER TABLE room_bookings DROP CONSTRAINT room_bookings_no_overlap;
 fails 'chồng giờ' watch.sh state
 is 'two meetings in one room are reported' '/state/fail 1 lượt đặt chồng giờ' "$(last_ping)"
 
+query 'ALTER TABLE invitations RENAME TO hidden' >/dev/null
+fails 'không đọc được database' watch.sh state
+is 'a question the database cannot answer is reported' '/state/fail không đọc được database' "$(last_ping)"
+query 'ALTER TABLE hidden RENAME TO invitations' >/dev/null
+
 production stop db >/dev/null 2>&1
 fails 'không đọc được database' watch.sh state
 is 'a database that is down is reported' '/state/fail không đọc được database' "$(last_ping)"

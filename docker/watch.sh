@@ -35,7 +35,7 @@ case ${1:-} in
     [ "$errors" -lt 5 ] || add "$errors lỗi 500 trong 5 phút"
 
     # Three numbers: emails that should have gone, emails given up in the last day, double bookings.
-    if numbers=$(compose "$dir/current" exec -T db psql -U postgres -d meetdibs -X -At -F ' ' <<'SQL'
+    if numbers=$(compose "$dir/current" exec -T db psql -U postgres -d meetdibs -X -v ON_ERROR_STOP=1 -At -F ' ' <<'SQL'
 WITH emails AS (
   SELECT status, scheduled_at FROM notifications
   UNION ALL SELECT status, scheduled_at FROM account_emails
