@@ -35,6 +35,16 @@ export const attendees = (
   WHERE p.meeting_id = m.id AND p.user_id <> m.organizer_id AND p.response <> 'DECLINED'
 ))::integer`;
 
+/** The number planned, or everyone who has not declined when that is more (BR-22). */
+export async function countPeople(trx: Queryable, id: string, expected: number) {
+  const { total } = await trx
+    .selectFrom('meetings as m')
+    .select(attendees(sql`${expected}::integer`).as('total'))
+    .where('m.id', '=', id)
+    .executeTakeFirstOrThrow();
+  return total;
+}
+
 const upcoming = (db: Queryable, now: Date) =>
   db
     .selectFrom('room_bookings as b')

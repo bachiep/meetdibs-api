@@ -40,6 +40,9 @@ export type NewPersonStatus = z.infer<typeof NewPersonStatus>;
 const plain = (text: RawBuilder<unknown>) =>
   sql`translate(regexp_replace(normalize(lower(${text}), NFD), '[\u0300-\u036f]', '', 'g'), 'đĐ', 'dd')`;
 
+const nameOrEmailHas = (q: string) =>
+  sql<boolean>`strpos(${plain(sql`u.full_name || ' ' || u.email`)}, ${plain(sql`${q}::text`)}) > 0`;
+
 const people = (db: Queryable) =>
   db
     .selectFrom('users as u')
@@ -70,7 +73,7 @@ export async function listUsers(
   { page, pageSize, q, status }: UserQuery,
 ): Promise<z.infer<typeof UserList>> {
   const matches = sql<boolean>`(${status ?? null}::text IS NULL OR u.status = ${status ?? null})
-    AND strpos(${plain(sql`u.full_name || ' ' || u.email`)}, ${plain(sql`${q}::text`)}) > 0`;
+    AND ${nameOrEmailHas(q)}`;
   const [rows, count] = await Promise.all([
     people(db)
       .where(matches)
@@ -86,6 +89,36 @@ export async function listUsers(
       .executeTakeFirstOrThrow(),
   ]);
   return { items: rows.map(toPerson), total: count.total };
+}
+
+export const PeopleSearch = z.strictObject({ q: z.string().trim().min(2).max(100) });
+export const PeopleFound = z.strictObject({
+  items: z.array(
+    z.strictObject({
+      id: z.uuid(),
+      fullName: z.string(),
+      email: z.string(),
+      department: z.string().nullable(),
+    }),
+  ),
+});
+
+/** The people who can be invited to a meeting, the first ten. */
+export async function searchPeople(
+  db: Queryable,
+  { q }: z.infer<typeof PeopleSearch>,
+): Promise<z.infer<typeof PeopleFound>> {
+  const items = await db
+    .selectFrom('users as u')
+    .leftJoin('departments as d', 'd.id', 'u.department_id')
+    .select(['u.id', 'u.full_name as fullName', 'u.email', 'd.name as department'])
+    .where('u.status', '=', 'ACTIVE')
+    .where(nameOrEmailHas(q))
+    .orderBy('u.full_name')
+    .orderBy('u.id')
+    .limit(10)
+    .execute();
+  return { items };
 }
 
 export async function getPerson(db: Queryable, id: string): Promise<Person> {

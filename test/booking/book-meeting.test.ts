@@ -228,6 +228,7 @@ describe('booking a meeting', () => {
       equipment: [],
       meetingUrl: null,
       version: 1,
+      participants: [],
       myResponse: null,
       checkIn: {
         opensAt: '2026-12-29T02:50:00.000Z',

@@ -33,6 +33,7 @@ const FIELD_NAMES: Record<string, string> = {
   expectedAttendees: 'số người',
   roomId: 'phòng',
   equipment: 'thiết bị',
+  participants: 'người được mời',
 };
 const MOST_LISTED = 10;
 
@@ -129,6 +130,9 @@ export class BookingLetters implements OnModuleInit {
 
   onModuleInit() {
     const add = (type: string, compose: Compose) => this.composers.add(type, compose);
+    add('MEETING_INVITED', this.invited);
+    add('MEETING_UNINVITED', this.uninvited);
+    add('GUEST_DECLINED', this.guestDeclined);
     add('MEETING_MOVED', this.moved);
     add('MEETING_CHANGED_BY_ADMIN', this.changedByAdmin);
     add('MEETING_CANCELLED', this.cancelled);
@@ -150,6 +154,46 @@ export class BookingLetters implements OnModuleInit {
     const meeting = await findMeeting(db, notice);
     return meeting.status === 'CANCELLED' || meeting.endAt <= now ? undefined : meeting;
   }
+
+  private readonly invited: Compose = async (db, notice, now) => {
+    const meeting = await this.coming(db, notice, now);
+    if (!meeting || !(await isGuest(db, notice))) return undefined;
+    return {
+      subject: `Mời họp: ${meeting.title}`,
+      lines: [
+        `${meeting.organizer} mời bạn dự cuộc họp "${meeting.title}".`,
+        where(meeting),
+        'Mở cuộc họp và bấm Đồng ý hoặc Từ chối để người tổ chức biết.',
+      ],
+      action: this.link(notice, 'Xem và trả lời'),
+    };
+  };
+
+  private readonly uninvited: Compose = async (db, notice, now) => {
+    const meeting = await this.coming(db, notice, now);
+    if (!meeting || (await isGuest(db, notice))) return undefined;
+    return {
+      subject: `Bạn không còn trong cuộc họp: ${meeting.title}`,
+      lines: [
+        `Bạn không cần dự cuộc họp "${meeting.title}" do ${meeting.organizer} tổ chức nữa.`,
+        where(meeting),
+      ],
+    };
+  };
+
+  private readonly guestDeclined: Compose = async (db, notice, now) => {
+    const meeting = await this.coming(db, notice, now);
+    if (meeting?.organizerId !== notice.userId) return undefined;
+    const guest = await nameOf(db, Payload.parse(notice.payload).actorId);
+    return {
+      subject: `${guest} không dự được: ${meeting.title}`,
+      lines: [
+        `${guest} đã đồng ý dự cuộc họp "${meeting.title}", nay đổi thành từ chối.`,
+        where(meeting),
+      ],
+      action: this.link(notice),
+    };
+  };
 
   private readonly moved: Compose = async (db, notice, now) => {
     const meeting = await this.coming(db, notice, now);

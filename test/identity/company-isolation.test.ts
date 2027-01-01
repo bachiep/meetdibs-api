@@ -30,6 +30,8 @@ interface Ids {
   waiting: string;
   /** Of the caller, checked in. */
   running: string;
+  /** Planned by `person`, who invited the caller. */
+  invited: string;
   department: string;
   invitation: string;
 }
@@ -83,6 +85,19 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
     body: { token: `join ${email}`, privacyVersion: PRIVACY_VERSION },
   }),
   'patch /auth/me': () => ({ path: 'auth/me', body: { fullName: 'Mới' } }),
+  'get /meetings/unanswered': () => ({ path: 'meetings/unanswered' }),
+  'post /meetings/{id}/participants': ({ waiting, person }) => ({
+    path: `meetings/${waiting}/participants`,
+    body: { inviteeIds: [person] },
+  }),
+  'delete /meetings/{id}/participants/{userId}': ({ meeting, person }) => ({
+    path: `meetings/${meeting}/participants/${person}`,
+  }),
+  'put /meetings/{id}/response': ({ invited }) => ({
+    path: `meetings/${invited}/response`,
+    body: { response: 'ACCEPTED' },
+  }),
+  'get /users/search': () => ({ path: 'users/search', query: { q: 'dũng' } }),
   'get /departments': () => ({ path: 'departments' }),
   'patch /users/{id}': ({ person, department }) => ({
     path: `users/${person}`,
@@ -181,7 +196,7 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
     path: `meetings/${meeting}`,
     body: { version: 1, ...HOUR, roomId: room, equipment: [{ typeId: type, count: 1 }] },
   }),
-  'post /meetings': ({ room, type }) => ({
+  'post /meetings': ({ room, type, person }) => ({
     path: 'meetings',
     body: {
       requestKey: '00000000-0000-4000-8000-000000000001',
@@ -190,6 +205,7 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
       ...HOUR,
       expectedAttendees: 2,
       equipment: [{ typeId: type, count: 1 }],
+      inviteeIds: [person],
     },
   }),
 };
@@ -222,6 +238,7 @@ function idsIn(name: string): (keyof Ids)[] {
     person: 'person',
     waiting: 'waiting',
     running: 'running',
+    invited: 'invited',
     department: 'department',
     invitation: 'invitation',
   };
@@ -304,6 +321,7 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       end: '2026-12-29 10:00',
       expected: 4,
       deviceIds: [devices[0]!],
+      guests: [{ id: staff.id, response: 'PENDING' }],
     });
     // Known in advance, and gone with the room when a test names a room of the other company.
     await db.query(`UPDATE rooms SET check_in_code = 'code-' || id WHERE company_id = $1`, [id]);
@@ -322,8 +340,9 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       end: '2026-12-28 15:00',
       status: 'CHECKED_IN',
     });
-    await addMeeting(db, {
+    const invited = await addMeeting(db, {
       ...today,
+      guests: [{ id: ownerId, response: 'PENDING' }],
       organizerId: staff.id,
       roomId: later.id,
       start: '2026-12-29 09:00',
@@ -346,6 +365,7 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       [text('Kỹ thuật')],
     );
     const ids: Ids = {
+      invited,
       department: department.rows[0]!.id,
       invitation: await invitedTo(company, `see-${staff.email}`, `see ${staff.email}`),
       waiting,

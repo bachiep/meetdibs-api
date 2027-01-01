@@ -8,9 +8,11 @@ import type { Database, Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
 import { requireBookingTime, Time } from './booking-time.js';
 import { equipmentNeeds } from './free-devices.js';
+import { InviteeIds, inviteGuests } from './guests.js';
 import { readMeeting, type Meeting } from './meetings.js';
 import type { Moment } from './moment.js';
 import { holdDevices, lockRooms, refuseBookedRoom, requireOpen, requireSeats } from './reserve.js';
+import { countPeople } from './upcoming.js';
 
 /** Any https address, but not one that hides its real host behind a user name. */
 function isMeetingUrl(text: string) {
@@ -42,6 +44,7 @@ export const NewMeeting = z.strictObject({
   equipment: equipmentNeeds(
     z.strictObject({ typeId: z.uuid().toLowerCase(), count: z.int().min(1).max(100) }),
   ).default([]),
+  inviteeIds: InviteeIds.default([]),
 });
 export type NewMeeting = z.infer<typeof NewMeeting>;
 
@@ -109,7 +112,9 @@ export const bookMeeting = (
       .executeTakeFirstOrThrow();
     const [room] = await lockRooms(trx, [roomId]);
     requireOpen(room!);
-    requireSeats(room!, expectedAttendees);
+    const guests = { id, organizerId: user.id, version: 1, now };
+    await inviteGuests(trx, guests, request.inviteeIds);
+    requireSeats(room!, await countPeople(trx, id, expectedAttendees));
     await trx
       .insertInto('room_bookings')
       // The time to check in counts from `created_at`, so it follows the clock of the app (BR-21).

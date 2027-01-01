@@ -12,8 +12,11 @@ import {
   changePerson,
   listUsers,
   NewPersonStatus,
+  PeopleFound,
+  PeopleSearch,
   Person,
   PersonChange,
+  searchPeople,
   setPersonStatus,
   UserList,
   UserQuery,
@@ -37,6 +40,16 @@ export class UsersController {
   @Returns(UserList)
   list(@CompanyDb() db: Database, @Query(new ZodPipe(UserQuery)) query: UserQuery) {
     return listUsers(db, query);
+  }
+
+  @Get('search')
+  @Access(['ORGANIZER', 'ADMIN'])
+  @Returns(PeopleFound)
+  search(
+    @CompanyDb() db: Database,
+    @Query(new ZodPipe(PeopleSearch)) query: z.infer<typeof PeopleSearch>,
+  ) {
+    return searchPeople(db, query);
   }
 
   @Patch(':id')
