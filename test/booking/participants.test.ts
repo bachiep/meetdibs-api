@@ -131,6 +131,29 @@ describe('US-04 inviting people to a meeting', () => {
     expect(await deliver()).toEqual([]);
   });
 
+  it('E3 sends one current invitation after removal and re-invitation before delivery', async () => {
+    await invite([an]).expect(200);
+    await uninvite(an).expect(200);
+    await invite([an]).expect(200);
+    expect(await answers()).toEqual({ An: 'PENDING' });
+    now = new Date(START.getTime() + MINUTE);
+    expect(await deliver()).toMatchObject([{ to: an.email, subject: 'Mời họp: Họp tuần' }]);
+  });
+
+  it('E3 folds a move into an invitation still waiting for delivery', async () => {
+    await invite([an]).expect(200);
+    await call('patch', `meetings/${m1}`, binh, {
+      version: 2,
+      startAt: '2026-12-29T10:00:00+07:00',
+      endAt: '2026-12-29T11:00:00+07:00',
+    }).expect(200);
+    expect(await deliver()).toEqual([]);
+    now = new Date(START.getTime() + MINUTE);
+    const messages = await deliver();
+    expect(messages).toMatchObject([{ to: an.email, subject: 'Mời họp: Họp tuần' }]);
+    expect(messages[0]!.text).toContain('10:00–11:00');
+  });
+
   it('TC-6-27 AC-US04-02 shows the answer, and tells the organizer who no longer comes', async () => {
     await invite([an]).expect(200);
     await deliver();
