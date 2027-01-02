@@ -65,6 +65,32 @@ describe('US-20 users and roles', () => {
       )
     ).rowCount;
 
+  it('refuses profile and role changes for inactive staff without writing an audit entry', async () => {
+    const { cookie } = await addAdminWithSession();
+    const { id } = await owner.addUser({ roles: ['PARTICIPANT'], fullName: 'Former member' });
+    await owner.db.query("UPDATE users SET status='INACTIVE',deactivated_at=now() WHERE id=$1", [
+      id,
+    ]);
+    const edit = await api(running.server)
+      .patch(`/api/v1/users/${id}`)
+      .set({ Cookie: cookie, Origin: WEB })
+      .send({ fullName: 'Edited' });
+    const roles = await setRoles(cookie, id, ['ORGANIZER']);
+    expect([edit.status, roles.status]).toEqual([409, 409]);
+    for (const response of [edit, roles])
+      expect(response.body).toMatchObject({ code: 'INVALID_STATE' });
+    expect(
+      (
+        await owner.db.query(
+          `SELECT u.full_name,r.code FROM users u
+      JOIN user_roles ur ON u.id=ur.user_id JOIN roles r ON r.id=ur.role_id WHERE u.id=$1`,
+          [id],
+        )
+      ).rows,
+    ).toEqual([{ full_name: 'Former member', code: 'PARTICIPANT' }]);
+    expect(await auditLog()).toEqual([]);
+  });
+
   it('lists people with their roles, page by page, in a stable order', async () => {
     const admin = await addSignedIn({ roles: ['ADMIN'], fullName: 'Chi' });
     const binh = await owner.addUser({ roles: ['PARTICIPANT', 'ORGANIZER'], fullName: 'Bình' });

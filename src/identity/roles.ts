@@ -62,10 +62,12 @@ export function replaceRoles(
     const company = await lockCompany(trx);
     const user = await trx
       .selectFrom('users')
-      .select('id')
+      .select(['id', 'status'])
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!user) throw new AppError('NOT_FOUND', 'Không tìm thấy người dùng.');
+    if (user.status === 'INACTIVE')
+      throw new AppError('INVALID_STATE', 'Không thể đổi vai trò nhân viên đã ngừng dùng.');
 
     const rows = await trx
       .selectFrom('user_roles as ur')
