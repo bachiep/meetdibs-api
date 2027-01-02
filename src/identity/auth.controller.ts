@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { Config } from '../platform/config.js';
 import { Clock } from '../platform/clock.js';
 import type { Database } from '../platform/database/database.js';
+import { CompanyDatabases } from '../platform/database/company-databases.js';
 import { PlatformDatabase } from '../platform/database/platform-database.js';
 import { Access } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
@@ -42,6 +43,7 @@ export class AuthController {
     private readonly passwords: PasswordService,
     private readonly config: Config,
     private readonly platform: PlatformDatabase,
+    private readonly companiesDb: CompanyDatabases,
     private readonly clock: Clock,
   ) {}
 
@@ -100,7 +102,12 @@ export class AuthController {
     @Body(new ZodPipe(JoinInput)) input: z.infer<typeof JoinInput>,
     @Res({ passthrough: true }) response: Response,
   ): Promise<MyCompanies> {
-    const { token, companies } = await joinAsNewPerson(this.platform, this.clock.now(), input);
+    const { token, companies } = await joinAsNewPerson(
+      this.platform,
+      this.companiesDb,
+      this.clock.now(),
+      input,
+    );
     setSessionCookie(response, this.config, token);
     return companies;
   }
