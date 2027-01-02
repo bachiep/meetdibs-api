@@ -135,11 +135,16 @@ export const changePerson = (
 ): Promise<Person> =>
   db.transaction().execute(async (trx) => {
     if (departmentId) await requireDepartment(trx, departmentId);
-    await trx
+    const changed = await trx
       .updateTable('users')
       .set({ full_name: fullName, department_id: departmentId, updated_at: now })
       .where('id', '=', id)
-      .execute();
+      .where('status', '<>', 'INACTIVE')
+      .executeTakeFirstOrThrow();
+    if (!changed.numUpdatedRows) {
+      await getPerson(trx, id);
+      throw new AppError('INVALID_STATE', 'Không thể sửa hồ sơ nhân viên đã ngừng dùng.');
+    }
     return getPerson(trx, id);
   });
 
