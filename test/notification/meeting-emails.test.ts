@@ -91,14 +91,25 @@ describe('emails about meetings', () => {
     expect(await rows()).toMatchObject([{ status: 'SENT', last_error: null }]);
   });
 
-  it('TC-6-04 AC-US04-06 gives up after five tries and writes down no address', async () => {
+  it('TC-6-04 AC-US04-06 gives up after five tries and writes down no address', async ({
+    signal,
+  }) => {
     mailbox.isDown = true;
     await cancel();
-    for (let minute = 0; minute <= 120; minute++) {
-      app.setTime(new Date(Date.parse(at('2026-12-28 14:03')) + minute * 60_000));
+    // Check both sides of each retry boundary without polling through two hours of idle time.
+    const start = Date.parse(at('2026-12-28 14:03'));
+    const check = async (elapsed: number, tries: number) => {
+      signal.throwIfAborted();
+      app.setTime(new Date(start + elapsed));
       await app.app.get(MailJob).run();
+      expect(mailbox.tries).toBe(tries);
+    };
+    await check(0, 1);
+    for (const [index, minute] of [2, 10, 30, 60].entries()) {
+      await check(minute * 60_000 - 1, index + 1);
+      await check(minute * 60_000, index + 2);
     }
-    expect(mailbox.tries).toBe(5);
+    await check(120 * 60_000, 5);
     expect(await rows()).toEqual([
       { status: 'FAILED', attempts: 5, last_error: 'Error ECONNECTION 451' },
     ]);
