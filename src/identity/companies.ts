@@ -82,18 +82,29 @@ export const companyUnavailable = (reason: Reason) =>
   new AppError('COMPANY_UNAVAILABLE', REASONS[reason], { reason });
 
 interface NewCompany {
+  maxRooms?: number;
   name: string;
   owner: { accountId: string; email: string; fullName: string };
 }
 
 /** The company and its owner, who is its first administrator. Call `createCompany` of the catalog. */
-export async function insertCompany(platform: Transaction<DB>, { name, owner }: NewCompany) {
+export async function insertCompany(
+  platform: Transaction<DB>,
+  { name, owner, maxRooms }: NewCompany,
+) {
   const [id, ownerId] = [randomUUID(), randomUUID()];
   // Until the end of the transaction, new rows belong to this company.
   await sql`SELECT set_config('app.company_id', ${id}, true)`.execute(platform);
   await platform
     .insertInto('companies')
-    .values({ id, name, status: 'ACTIVE', owner_id: ownerId, approved_at: sql`now()` })
+    .values({
+      id,
+      name,
+      status: 'ACTIVE',
+      owner_id: ownerId,
+      approved_at: sql`now()`,
+      ...(maxRooms === undefined ? {} : { max_rooms: maxRooms }),
+    })
     .execute();
   await platform
     .insertInto('users')

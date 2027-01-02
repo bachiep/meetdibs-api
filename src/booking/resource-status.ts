@@ -6,7 +6,14 @@ import {
   saveDeviceStatus,
   type Device,
 } from '../catalog/equipment.js';
-import { getRoom, ResourceStatus, saveRoomStatus, type Room } from '../catalog/rooms.js';
+import {
+  getRoom,
+  lockRoomQuota,
+  requireRoomSlot,
+  ResourceStatus,
+  saveRoomStatus,
+  type Room,
+} from '../catalog/rooms.js';
 import { recordAudit } from '../identity/audit-log.js';
 import type { Database, Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
@@ -59,9 +66,11 @@ export const setRoomStatus = (
   { status }: NewStatus,
 ): Promise<Room> =>
   db.transaction().execute(async (trx) => {
+    const maxRooms = await lockRoomQuota(trx);
     await lock(trx, 'rooms', id);
     const room = await getRoom(trx, ADMIN_VIEW, id);
     if (room.status === status) return room;
+    if (room.status === 'INACTIVE') await requireRoomSlot(trx, maxRooms);
     if (status === 'INACTIVE') refuseIfBooked(await upcomingInRoom(trx, now, id));
     await saveRoomStatus(trx, id, status);
     if (status === 'MAINTENANCE') {

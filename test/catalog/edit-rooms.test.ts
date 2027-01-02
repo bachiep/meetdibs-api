@@ -49,8 +49,41 @@ describe('US-11 adding and changing rooms', () => {
     await running.stop();
   });
   beforeEach(async () => {
-    await owner.db.query('TRUNCATE rooms, equipment, equipment_types CASCADE');
+    await owner.db.query(
+      'TRUNCATE rooms, equipment, equipment_types CASCADE; UPDATE companies SET max_rooms=DEFAULT',
+    );
     rooms = await addSharedRooms(owner.db);
+  });
+
+  it('AC-KT21-03 serializes the last room slot, including maintenance and reactivation', async () => {
+    const other = await signInAs('ADMIN');
+    await owner.db.query("UPDATE rooms SET status='MAINTENANCE' WHERE id=$1", [rooms.hoaMai.id]);
+    await owner.db.query("UPDATE rooms SET status='INACTIVE' WHERE id=$1", [rooms.hoaDao.id]);
+    await owner.db.query(
+      "UPDATE companies SET max_rooms=(SELECT count(*)+1 FROM rooms WHERE status <> 'INACTIVE')",
+    );
+    try {
+      const responses = await Promise.all([
+        add({ name: 'Extra A', capacity: 6 }),
+        add({ name: 'Extra B', capacity: 6 }, other),
+      ]);
+      expect(responses.map((r) => r.status).sort()).toEqual([201, 409]);
+      expect(responses.find((r) => r.status === 409)?.body).toMatchObject({
+        code: 'QUOTA_REACHED',
+        details: { remaining: 0 },
+      });
+      const status = (id: string, value: string) =>
+        api(running.server)
+          .put(`/api/v1/rooms/${id}/status`)
+          .set({ Cookie: admin, Origin: WEB })
+          .send({ status: value });
+      await status(rooms.hoaDao.id, 'ACTIVE').expect(409);
+      await status(rooms.hoaMai.id, 'ACTIVE').expect(200);
+      await status(rooms.hoaMai.id, 'INACTIVE').expect(200);
+      await status(rooms.hoaDao.id, 'MAINTENANCE').expect(200);
+    } finally {
+      await owner.db.query('UPDATE companies SET max_rooms=DEFAULT');
+    }
   });
 
   it('AC-US11-01 adds a room, without the spaces around its name', async () => {
@@ -95,6 +128,8 @@ describe('US-11 adding and changing rooms', () => {
   });
 
   it('AC-US11-01 lets one of two administrators adding the same name win', async () => {
+    // Ten successful creations need ten free slots, plus one for the duplicate-name check.
+    await owner.db.query('UPDATE companies SET max_rooms=(SELECT count(*)+11 FROM rooms)');
     for (let round = 0; round < 10; round++) {
       const name = `Hoa Huệ ${round}`;
       const answers = await Promise.all([
