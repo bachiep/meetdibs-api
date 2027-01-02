@@ -168,6 +168,23 @@ describe('US-18 inviting people into a company', () => {
     await post(`invitations/${id}/resend`).expect(204);
   });
 
+  it('E1 E2 preserves the last slot across withdrawal and concurrent resends', async () => {
+    const { email } = await invited();
+    const id = await idOf(email);
+    const again = () => post(`invitations/${id}/resend`);
+    await again().expect(204);
+    const responses = await Promise.all([again(), again()]);
+    expect(responses.map((r) => r.status).sort()).toEqual([204, 429]);
+    await api(running.server)
+      .delete(`/api/v1/invitations/${id}`)
+      .set({ Origin: WEB, Cookie: an.cookie })
+      .expect(204);
+    now = new Date(START.getTime() + HOUR - 1);
+    expect(await resultsOf([email.toUpperCase()])).toEqual([{ email, result: 'RATE_LIMITED' }]);
+    now = new Date(START.getTime() + HOUR);
+    await invited(email);
+  });
+
   it('TC-N2-20 AC-US18-05 withdrawing breaks the link and gives the place back', async () => {
     await roomFor(1);
     const { email, token } = await invited();

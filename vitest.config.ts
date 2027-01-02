@@ -17,6 +17,9 @@ export default defineConfig(({ mode }) => ({
     ...(mode === 'bench'
       ? { include: ['bench/**/*.ts'] }
       : {
+          // Each worker can boot Nest and clone a PostgreSQL database. Docker Desktop
+          // shares the Windows host's memory even when it exposes many CPU cores.
+          ...(process.platform === 'win32' ? { maxWorkers: 4 } : {}),
           // The contention suite holds 52 PostgreSQL connections. Give it the server to itself.
           projects: [
             {

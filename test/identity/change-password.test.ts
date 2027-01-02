@@ -108,6 +108,29 @@ describe('KT-02 a forgotten or changed password', () => {
     expect((await signIn(NEW_PASSWORD)).status).toBe(200);
   });
 
+  it('P1 keeps three links valid until one is used', async () => {
+    const tokens = [await askForToken(), await askForToken(2), await askForToken(3)];
+    await reset(tokens[0]!).expect(204);
+    for (const token of tokens) await reset(token).expect(409);
+  });
+
+  it('P2 serializes two different links for one account', async () => {
+    const tokens = [await askForToken(), await askForToken(2)];
+    const responses = await Promise.all(tokens.map((token) => reset(token)));
+    expect(responses.map((r) => r.status).sort()).toEqual([204, 409]);
+  });
+
+  it('P2 invalidates outstanding links on an authenticated change', async () => {
+    const { cookie } = await signIn();
+    const tokens = [await askForToken(), await askForToken(2)];
+    await post(
+      'me/change-password',
+      { currentPassword: PASSWORD, newPassword: NEW_PASSWORD },
+      cookie,
+    ).expect(204);
+    for (const token of tokens) await reset(token).expect(409);
+  });
+
   it('TC-6-16 AC-KT02-02 two uses of one link at once: one works', async () => {
     for (let round = 0; round < 20; round++) {
       await owner.db.query('DELETE FROM account_emails');

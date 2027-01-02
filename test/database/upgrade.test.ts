@@ -253,6 +253,7 @@ describe('separating the companies of an existing installation', () => {
       sessions: 0,
       account_emails: 0,
       account_tokens: 0,
+      invitation_requests: 0,
       invitations: 0,
       privacy_consents: 0,
       accounts: before.rows.accounts! + 1,

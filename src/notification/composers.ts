@@ -11,6 +11,7 @@ export interface Notice {
 }
 
 export interface AccountNotice {
+  id: string;
   accountId: string;
   type: string;
   createdAt: Date;
