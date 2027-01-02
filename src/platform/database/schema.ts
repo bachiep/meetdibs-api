@@ -5,6 +5,14 @@
 
 import type { ColumnType } from "kysely";
 
+export type ArrayType<T> = ArrayTypeImpl<T> extends (infer U)[]
+  ? U[]
+  : ArrayTypeImpl<T>;
+
+export type ArrayTypeImpl<T> = T extends ColumnType<infer S, infer I, infer U>
+  ? ColumnType<S[], I[], U[]>
+  : T[];
+
 export type Generated<T> = T extends ColumnType<infer S, infer I, infer U>
   ? ColumnType<S, I | undefined, U>
   : ColumnType<T, T | undefined, T>;
@@ -23,10 +31,30 @@ export type JsonValue = JsonArray | JsonObject | JsonPrimitive;
 
 export type Timestamp = ColumnType<Date, Date | string, Date | string>;
 
+export interface AccountEmails {
+  account_id: string;
+  attempts: Generated<number>;
+  created_at: Timestamp;
+  id: Generated<string>;
+  last_error: string | null;
+  scheduled_at: Timestamp;
+  sent_at: Timestamp | null;
+  status: Generated<string>;
+  type: string;
+}
+
 export interface Accounts {
   created_at: Generated<Timestamp>;
   email: string;
   id: Generated<string>;
+}
+
+export interface AccountTokens {
+  account_id: string;
+  expires_at: Timestamp;
+  purpose: string;
+  source_email_id: Generated<string>;
+  token_hash: Buffer;
 }
 
 export interface AuditLogs {
@@ -114,6 +142,30 @@ export interface HouseRules {
   updated_by: string | null;
 }
 
+export interface InvitationRequests {
+  company_id: Generated<string>;
+  email_hash: Buffer;
+  requested_at: Timestamp;
+}
+
+export interface Invitations {
+  asked_at: ArrayType<Timestamp>;
+  attempts: Generated<number>;
+  company_id: Generated<string>;
+  created_at: Timestamp;
+  department_id: string | null;
+  email: string;
+  expires_at: Timestamp;
+  id: Generated<string>;
+  invited_by: string;
+  last_error: string | null;
+  roles: string[];
+  scheduled_at: Timestamp;
+  sent_at: Timestamp | null;
+  status: Generated<string>;
+  token_hash: Buffer | null;
+}
+
 export interface MeetingParticipants {
   company_id: Generated<string>;
   invited_at: Generated<Timestamp>;
@@ -161,6 +213,13 @@ export interface Notifications {
   status: Generated<string>;
   type: string;
   user_id: string;
+}
+
+export interface PrivacyConsents {
+  accepted_at: Timestamp;
+  account_id: string;
+  id: Generated<string>;
+  version: string;
 }
 
 export interface Roles {
@@ -236,6 +295,8 @@ export interface Users {
 }
 
 export interface DB {
+  account_emails: AccountEmails;
+  account_tokens: AccountTokens;
   accounts: Accounts;
   audit_logs: AuditLogs;
   cancel_reasons: CancelReasons;
@@ -245,9 +306,12 @@ export interface DB {
   equipment_bookings: EquipmentBookings;
   equipment_types: EquipmentTypes;
   house_rules: HouseRules;
+  invitation_requests: InvitationRequests;
+  invitations: Invitations;
   meeting_participants: MeetingParticipants;
   meetings: Meetings;
   notifications: Notifications;
+  privacy_consents: PrivacyConsents;
   roles: Roles;
   room_bookings: RoomBookings;
   rooms: Rooms;

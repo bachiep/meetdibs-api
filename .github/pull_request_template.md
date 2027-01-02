@@ -1,27 +1,29 @@
-## Mục tiêu
+## Goal
 
-User Story / ticket:
+User story or ticket:
 
-## Thay đổi chính
+## Key changes
 
-## Acceptance Criteria
+## Acceptance criteria
 
-<!-- Chép nguyên các AC liên quan, đánh dấu cái nào đã có test -->
+<!-- Include the relevant criteria in English, retain their IDs and check those covered by tests. -->
 - [ ]
 
-## Bằng chứng kiểm chứng
+## Verification
 
-<!-- Lệnh đã chạy và kết quả. Ảnh chụp nếu đổi giao diện -->
+<!-- List commands and results. Include screenshots for UI changes. Explain any inapplicable checks. -->
 
 ## Checklist
 
-- [ ] Test đã đỏ trước khi code, nay xanh
-- [ ] Lint, typecheck, test, build đều xanh
-- [ ] Kiểm tra quyền và validate input cho endpoint mới
-- [ ] Query mới bind tham số, không `SELECT *`, có index phù hợp
-- [ ] Đổi schema bằng migration mới, có cân nhắc rollback
-- [ ] Cập nhật `.env.example` nếu thêm biến môi trường
-- [ ] Đã đồng bộ `develop` và giải quyết conflict ở máy
-- [ ] Không có secret, log tạm, code chết
+- [ ] Tests failed for the intended reason before implementation and pass now
+- [ ] Lint, type checking, tests and build pass
+- [ ] New endpoints enforce authorization and validate input
+- [ ] Queries bind parameters, select explicit columns and use appropriate indexes
+- [ ] Schema changes use a new migration with a rollback plan
+- [ ] New environment variables appear in `.env.example`
+- [ ] Synced with `develop` and resolved conflicts locally
+- [ ] Removed secrets, temporary logs and dead code
 
-## Rủi ro và phần chưa làm
+## Risks and remaining work
+
+Task: <IOC number> <task name in English>

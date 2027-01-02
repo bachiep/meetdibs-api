@@ -1,147 +1,175 @@
 # MeetDibs API
 
-> Đặt phòng không trùng lịch — giữ chỗ đúng lúc, giải phóng phòng thông minh.
+MeetDibs helps teams book meeting rooms and equipment without conflicts. It releases rooms automatically when nobody checks in. This repository contains the backend, database migrations and operations scripts. The [web application](https://github.com/bachiep/meetdibs-web) lives in a separate repository.
 
-MeetDibs là nền tảng đặt phòng họp nội bộ, giải quyết hai vấn đề: đặt trùng phòng/thiết bị và phòng bị giữ nhưng không ai dùng.
+## Capabilities
 
-Repo này là **backend**: API, database và migration. Giao diện ở repo [meetdibs-web](https://github.com/bachiep/meetdibs-web).
+- Find available rooms by capacity and equipment. PostgreSQL exclusion constraints prevent overlapping reservations.
+- Book rooms and equipment, reschedule or cancel meetings, and transfer organizer responsibilities.
+- Invite attendees, record responses and send email with calendar attachments.
+- Check in and out using QR codes and release rooms after no-shows.
+- Isolate company data, invite employees by email and assign administrator, booker and attendee roles.
 
-**Trạng thái:** đã có đăng nhập, phân quyền, quản lý phòng, thiết bị và nội quy, tìm phòng trống, đặt phòng kèm thiết bị, xem lịch. Chưa có sửa, hủy cuộc họp, check-in và thông báo.
+Live room status updates, a booking assistant and reporting are still planned.
 
-## Tính năng dự kiến cho MVP
+## Run locally
 
-- Đặt phòng kèm thiết bị, chặn đặt trùng ngay ở tầng cơ sở dữ liệu
-- Tìm phòng trống và gợi ý phòng theo số người, thiết bị
-- Mời người tham dự và thông báo qua email
-- Cập nhật trạng thái phòng theo thời gian thực
-- Check-in/check-out bằng mã QR, tự nhả phòng khi không ai đến
-- Phân quyền quản trị viên, người đặt lịch, người tham dự
-
-## Công nghệ
-
-| Thành phần | Lựa chọn | Lý do chính |
-|---|---|---|
-| Backend | NestJS (TypeScript) | Module và DI rõ ràng, cùng ngôn ngữ với frontend |
-| Frontend | React + Vite | Ứng dụng tương tác sau đăng nhập, không cần SSR |
-| Cơ sở dữ liệu | PostgreSQL 18 | `EXCLUDE` constraint chặn hai lịch chồng giờ |
-| Realtime | WebSocket (Socket.IO) | Đẩy trạng thái theo phòng, tự kết nối lại |
-
-## Kiến trúc
-
-```mermaid
-flowchart LR
-  U[Trình duyệt] -->|HTTPS / WebSocket| N[Reverse proxy]
-  N --> F[Giao diện: meetdibs-web]
-  N --> B[API: repo này]
-  B --> D[(PostgreSQL 18)]
-  B --> M[Dịch vụ email]
-```
-
-## Cấu trúc mã nguồn
-
-```text
-src/
-  main.ts, app.ts   Khởi động và ghép các module
-  platform/         Nền chung: cấu hình, database, HTTP, lỗi, kiểm tra sức khỏe
-  identity/         Đăng nhập, phiên, công ty, người dùng, vai trò, nhật ký đổi quyền
-  catalog/          Phòng, thiết bị, hướng dẫn, nội quy
-  booking/          Tìm phòng, đặt phòng, lịch, đổi trạng thái phòng và thiết bị
-  cli/              Lệnh chạy tay: migrate, tạo công ty đầu tiên, dữ liệu mẫu, OpenAPI
-  seed/             Dữ liệu mẫu
-migrations/         Thay đổi database, đánh số tăng dần, chỉ thêm tệp mới
-test/               Chia thư mục như src, chạy trên PostgreSQL thật
-```
-
-- Các module chỉ gọi một chiều: `booking` → `catalog` → `identity` → `platform`. ESLint chặn chiều ngược lại (`moduleUses` trong `eslint.config.js`).
-- Module chỉ ghi vào bảng của mình. Module khác được đọc, hoặc gọi hàm của module sở hữu để ghi.
-- Mỗi yêu cầu nói rõ công ty bằng header `Company-Id`. Controller nhận database của công ty đó qua `@CompanyDb()`; PostgreSQL chặn mọi dòng của công ty khác, nên câu truy vấn không phải tự lọc.
-- Trong một module: `*.controller.ts` nhận yêu cầu và khai báo quyền; các tệp còn lại chứa quy tắc nghiệp vụ và câu truy vấn.
-
-## Cách chạy
-
-Cần Docker. Chép `.env.example` thành `.env`, thay các giá trị `change-me` (mật khẩu chỉ gồm chữ và số vì nằm trong URL).
-
-### Chạy API bằng Docker
+Install Docker. Copy `.env.example` to `.env` and replace all `change-me` values. Use alphanumeric database passwords because they appear in connection URLs.
 
 ```sh
 docker compose up -d --build --wait
 docker compose exec api node dist/cli/create-admin.js
 ```
 
-API ở http://localhost:3000. Lệnh thứ hai hỏi tên công ty và thông tin chủ công ty, chỉ cần chạy một lần. Thêm người vào công ty thì chạy `docker compose exec api node dist/cli/create-user.js`, trả lời câu hỏi tương tự. Người quên mật khẩu, hoặc bị khóa vì sai 100 lần liên tiếp, thì chạy `docker compose exec api node dist/cli/reset-password.js`.
-Muốn dùng trên trình duyệt thì chạy tiếp repo `meetdibs-web`, rồi mở http://localhost:8080.
+The API listens on [localhost:3000](http://localhost:3000). The second command prompts for the company and its owner. Run it once for the initial setup. Start the web repository separately to access [localhost:8080](http://localhost:8080).
 
-Muốn có sẵn phòng, người dùng và lịch họp giả để thử (không chạy được khi `NODE_ENV=production`):
+| Administrative task | Command |
+|---|---|
+| Add a user | `docker compose exec api node dist/cli/create-user.js` |
+| Reset a forgotten password or recover an account locked after 100 consecutive failures | `docker compose exec api node dist/cli/reset-password.js` |
+| Load sample rooms, users and meetings outside production | `docker compose exec api node dist/cli/seed.js` |
 
-```sh
-docker compose exec api node dist/cli/seed.js
-```
+The seed command refuses to run with `NODE_ENV=production`. The sample companies are Sao Mai (`admin@meetdibs.test`) and Bến Xanh (`admin@benxanh.test`). The account `nv02@meetdibs.test` belongs to both. See `src/seed/seed.ts` for the shared sample password. For local development, use `npm run db:seed`.
 
-Dữ liệu mẫu có hai công ty: `admin@meetdibs.test` quản trị Sao Mai, `admin@benxanh.test` quản trị Bến Xanh, `nv02@meetdibs.test` làm ở cả hai. Mật khẩu chung của các tài khoản mẫu ở `src/seed/seed.ts`. Khi phát triển thì dùng `npm run db:seed`.
+### Development
 
-### Phát triển
-
-Cần thêm Node 24 (từ 24.7). API bằng Docker cũng dùng cổng 3000, nên tắt nó trước: `docker compose stop api`.
+Use Node.js 24 (24.7 or later in the 24.x series). If the Docker API is running, stop it with `docker compose stop api` to free port 3000.
 
 ```sh
 npm ci
-npm run db:up         # chỉ bật database
+npm run db:up         # start only the database
 npm run db:migrate
 npm run dev
 ```
 
-### Kiểm tra
+### Checks
 
 ```sh
-npm run db:test:up    # database riêng cho test, nằm trong bộ nhớ
+npm run db:test:up    # isolated test database on memory-backed storage
 npm test
 npm run lint
 npm run typecheck
 npm run db:types:check
 ```
 
-Đổi migration thì chạy `npm run db:types` để sinh lại kiểu dữ liệu.
-Thêm hoặc đổi API thì chạy `npm run openapi` để sinh lại `openapi.json`, rồi cập nhật bản chép ở repo `meetdibs-web`.
+After changing the schema, regenerate types with `npm run db:types`. After changing endpoints, run `npm run openapi` and update the copy of `openapi.json` in the web repository.
 
-## Triển khai
+### Email
 
-Push vào `main` thì CI build image ARM64 và đẩy lên `ghcr.io`, nhãn là mã commit. Hai repo triển khai riêng: đổi cả hai thì API trước, web sau.
+Set `SMTP_URL` and `MAIL_FROM` in `.env`. If both are empty, the API runs without email delivery. Notifications are discarded and company invitations report delivery failure. Use a local mail catcher during development.
 
-Trên máy chủ cần Docker, một bản chép của repo này và một thư mục riêng chứa `.env` theo mẫu `.env.production.example`. Rồi chạy:
+## Architecture
+
+```mermaid
+flowchart LR
+  U[Browser] -->|HTTPS| N[Reverse proxy]
+  N --> F[React and Vite web application]
+  N --> B[NestJS API]
+  B --> D[(PostgreSQL 18)]
+  B --> M[SMTP service]
+```
+
+NestJS provides dependency injection and shares TypeScript with the client. React and Vite serve the interactive application without server-side rendering. PostgreSQL 18 enforces booking constraints and queues email for delivery after commit. SMTP configuration determines the provider.
+
+```text
+src/
+  main.ts, app.ts   Startup and module wiring
+  platform/         Configuration, database, HTTP, errors and health checks
+  identity/         Sessions, companies, users, roles and role audit history
+  catalog/          Rooms, equipment, instructions and rules
+  booking/          Availability, bookings, calendars and resource status
+  notification/     Queued email delivery and retries
+  cli/              Migrations, account setup, password resets, seed data and OpenAPI
+  seed/             Sample data
+migrations/         Append-only, sequential database migrations
+test/               Tests organized by module and backed by PostgreSQL
+```
+
+- Dependencies flow from `booking` to `catalog` to `identity` to `platform`. ESLint enforces the direction through `moduleUses` in `eslint.config.js`.
+- Only the owning module writes to a table. Other modules may read it or call the owner's functions to make changes.
+- Company requests include `Company-Id`. Controllers receive a scoped connection via `@CompanyDb()`. PostgreSQL row-level security isolates company records.
+- Controllers (`*.controller.ts`) handle requests and declare permissions. Other module files implement business rules and queries.
+
+## Deployment
+
+Pushes to `main` build ARM64 images tagged with the commit SHA on `ghcr.io`. Deploy the API before the web application when both change.
+
+The server needs Docker, a checkout of this repository and a separate directory with a production `.env` based on `.env.production.example`. Set the directory and image tags before running the relevant commands.
 
 ```sh
-export MEETDIBS_DIR=<thư mục đó>
-docker/deploy.sh api <mã commit>   # sao lưu, đọc thử bản sao lưu, migration, đổi image, kiểm tra
-docker/deploy.sh web <mã commit>
-docker/deploy.sh rollback          # về bản ngay trước
+export MEETDIBS_DIR=/path/to/production-config
+docker/deploy.sh api "$API_SHA"   # back up, verify, migrate, switch image and check
+docker/deploy.sh web "$WEB_SHA"
+```
+
+For initial company setup, run:
+
+```sh
 docker compose --env-file "$MEETDIBS_DIR/.env" --env-file "$MEETDIBS_DIR/current" -f compose.production.yaml exec api node dist/cli/create-admin.js
 ```
 
-- Lỗi ở bước nào thì dừng ở bước đó và tự quay về image đang chạy trước đó. Không chạy ngược migration, nên migration mới phải chạy được với code liền trước.
-- Muốn về bản cũ hơn thì chạy `deploy.sh` với mã commit của bản đó.
-- Chỉ `web` mở cổng, và chỉ trong máy. Nginx của máy chủ phải tự đặt header `X-Real-IP`, ghi đè cái người dùng gửi, vì API đếm số lần sai mật khẩu theo địa chỉ này.
-- Bản sao lưu trước mỗi lần triển khai nằm trong `$MEETDIBS_DIR/backups`, chưa tự xóa.
-- Thử cả quy trình trên máy Linux có Docker: `docker/deploy-test.sh <image API> <image web>`.
+- A failed deployment stops and restores the previous image. Migrations remain applied, so new migrations must support the preceding application version. See the [one-time upgrade exception](#single-company-upgrade-migration-0009).
+- Use `docker/deploy.sh rollback` for the preceding release or deploy a specific older commit SHA after checking schema compatibility.
+- Only the web container publishes a port, bound to localhost. Host Nginx must overwrite incoming `X-Real-IP` because the API counts failed logins by client address.
+- Each API deployment creates a backup. An off-site upload failure generates a warning and deployment continues.
+- Test on Linux with Docker using `docker/deploy-test.sh <api-image> <web-image>`.
 
-## Nâng cấp
+## Backups and recovery
 
-### Từ bản một công ty lên bản nhiều công ty (migration `0009`)
+`docker/backup.sh` writes database dumps to `$MEETDIBS_DIR/backups`, reads back the full dump, encrypts an off-site copy with [age](https://github.com/FiloSottile/age) and uploads it to S3-compatible storage. Install `age` on the server. Local retention is 14 days.
 
-Bản API trước đó không chạy được sau bước này, nên dừng API và sao lưu database trước. Mọi người phải đăng nhập lại một lần.
+- Configure `BACKUP_*` and `PING_BACKUP` using `.env.production.example`. Without `BACKUP_URL`, only local backups run and no off-site success signal is sent.
+- Give the server write-only storage credentials and enable a 14-day object lock to protect uploaded backups.
+- Set `BACKUP_RECIPIENT` to the public key. Keep the decryption key in two locations outside the server. Losing it makes encrypted backups unreadable.
 
-1. Thêm `PLATFORM_PASSWORD` và `PLATFORM_DATABASE_URL` vào `.env` (xem `.env.example`), mật khẩu chỉ gồm chữ và số.
-2. Tạo tài khoản database mới bằng tài khoản `postgres`, thay `<mật khẩu>` bằng giá trị vừa đặt:
+On the current host or a new host initialized with `deploy.sh api`, prepare a separate database and inspect the reported row counts before switching:
+
+```sh
+docker/restore.sh prepare "$BACKUP_FILE"   # .dump or .dump.age
+docker/restore.sh switch                   # asks for confirmation and keeps the old database
+```
+
+Encrypted restores prompt for the key without saving it. Restore invalidates sessions, password reset tokens and invitations, and cancels pending email to prevent reuse. Missing migrations run automatically. If the API fails to start, the previous database is restored.
+
+**After recovery**, reapply account locks imposed after the backup. Tell users which changes were lost and that passwords reverted to their earlier values.
+
+Test recovery on Linux with Docker, age and Python 3 using `docker/backup-test.sh <api-image>`.
+
+## Monitoring
+
+Configure the `PING_*` URLs in `.env` with a monitoring service such as healthchecks.io. Alert on explicit failure or a missed signal.
+
+| Signal | What it checks | Interval | Grace period |
+|---|---|---|---|
+| `PING_ALIVE` | API readiness through the public domain | 1 minute | 5 minutes |
+| `PING_STATE` | Disk and memory below 80%, healthy mail queue, low HTTP 500 count and no overlapping bookings | 5 minutes | 10 minutes |
+| `PING_BACKUP` | Off-site upload at 02:00 daily and on each API deployment | 1 day | 2 hours |
+
+Install timers as root:
+
+```sh
+docker/timers.sh
+systemctl daemon-reload
+systemctl enable --now meetdibs-backup.timer meetdibs-alive.timer meetdibs-state.timer
+```
+
+Inspect logs with `journalctl -u 'meetdibs-*'`. Exercise failure scenarios in a test environment with `docker/watch-test.sh <api-image> <web-image>`.
+
+## Single-company upgrade (migration 0009)
+
+**Stop the API and back up the database first.** The preceding API cannot run against this migration. All users must sign in again.
+
+1. Add `PLATFORM_PASSWORD` and `PLATFORM_DATABASE_URL` to `.env` using `.env.example`. Use an alphanumeric password.
+2. Connect as `postgres` and replace `<password>` with the configured value.
 
    ```sql
-   CREATE ROLE meetdibs_platform LOGIN PASSWORD '<mật khẩu>';
+   CREATE ROLE meetdibs_platform LOGIN PASSWORD '<password>';
    GRANT CONNECT ON DATABASE meetdibs TO meetdibs_platform;
    ```
 
-3. Đặt `FIRST_OWNER_EMAIL` là email của quản trị viên sẽ làm chủ công ty rồi chạy migration. Thiếu hoặc sai người thì migration dừng, nói rõ lý do và không đổi gì.
-4. Xóa `FIRST_OWNER_EMAIL` khỏi `.env`, mở lại API và chạy `docker/smoke-test.sh`.
+3. Set `FIRST_OWNER_EMAIL` to the administrator who will own the company and run the migration. A missing or invalid owner stops the migration with an explanation and leaves the data unchanged.
+4. Remove `FIRST_OWNER_EMAIL` from `.env`, restart the API and run `docker/smoke-test.sh`.
 
-Lỗi trong lúc chạy thì database tự trở về như cũ. Lỗi phát hiện sau đó thì khôi phục bản sao lưu.
+A migration failure rolls back the transaction. If a problem appears after completion, restore the backup.
 
-## Đóng góp
-
-Xem [CONTRIBUTING.md](CONTRIBUTING.md).
+See the [contribution guide](CONTRIBUTING.md).

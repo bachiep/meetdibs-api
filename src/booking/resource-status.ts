@@ -6,10 +6,19 @@ import {
   saveDeviceStatus,
   type Device,
 } from '../catalog/equipment.js';
-import { getRoom, ResourceStatus, saveRoomStatus, type Room } from '../catalog/rooms.js';
+import {
+  getRoom,
+  lockRoomQuota,
+  requireRoomSlot,
+  ResourceStatus,
+  saveRoomStatus,
+  type Room,
+} from '../catalog/rooms.js';
 import { recordAudit } from '../identity/audit-log.js';
 import type { Database, Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
+import { meetingsCountingOn, type Resource } from './maintenance.js';
+import { notifyOfMaintenance } from './notify.js';
 import {
   upcomingInRoom,
   upcomingWithDevice,
@@ -57,11 +66,17 @@ export const setRoomStatus = (
   { status }: NewStatus,
 ): Promise<Room> =>
   db.transaction().execute(async (trx) => {
+    const maxRooms = await lockRoomQuota(trx);
     await lock(trx, 'rooms', id);
     const room = await getRoom(trx, ADMIN_VIEW, id);
     if (room.status === status) return room;
+    if (room.status === 'INACTIVE') await requireRoomSlot(trx, maxRooms);
     if (status === 'INACTIVE') refuseIfBooked(await upcomingInRoom(trx, now, id));
     await saveRoomStatus(trx, id, status);
+    if (status === 'MAINTENANCE') {
+      const organizers = await organizersToTell(trx, now, actorId, { roomId: id });
+      await notifyOfMaintenance(trx, now, organizers, 'ROOM_IN_MAINTENANCE', id);
+    }
     await recordAudit(trx, {
       actorId,
       action: 'ROOM_STATUS_CHANGED',
@@ -85,6 +100,10 @@ export const setDeviceStatus = (
     if (device.status === status) return device;
     if (status === 'INACTIVE') refuseIfBooked(await upcomingWithDevice(trx, now, id));
     await saveDeviceStatus(trx, id, status);
+    if (status === 'MAINTENANCE') {
+      const organizers = await organizersToTell(trx, now, actorId, { deviceId: id });
+      await notifyOfMaintenance(trx, now, organizers, 'DEVICE_IN_MAINTENANCE', id);
+    }
     await recordAudit(trx, {
       actorId,
       action: 'EQUIPMENT_STATUS_CHANGED',
@@ -111,6 +130,13 @@ export const setDeviceRoom = (
     await saveDeviceRoom(trx, id, roomId);
     return getDevice(trx, id);
   });
+
+async function organizersToTell(trx: Queryable, now: Date, actorId: string, resource: Resource) {
+  const meetings = await meetingsCountingOn(trx, now, resource).execute();
+  const organizers = new Set(meetings.map(({ organizerId }) => organizerId));
+  organizers.delete(actorId);
+  return [...organizers];
+}
 
 function refuseIfBooked(upcoming: UpcomingBookings) {
   if (upcoming.total === 0) return;

@@ -33,6 +33,10 @@ export class SessionCleanup implements OnApplicationBootstrap, OnApplicationShut
   private async run() {
     try {
       const deleted = await deleteExpiredSessions(this.db, this.clock.now());
+      await this.db
+        .deleteFrom('invitation_requests')
+        .where('requested_at', '<=', new Date(this.clock.now().getTime() - 60 * 60_000))
+        .execute();
       this.logger.log({ deleted });
     } catch (error) {
       this.logger.warn(`Skipped until tomorrow: ${error instanceof Error ? error.name : 'error'}`);

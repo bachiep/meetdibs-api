@@ -55,7 +55,7 @@ export const changeOrganizer = (
       .where('id', '=', id)
       .execute();
 
-    const notice = { meetingId: id, version: version + 1, payload: { actorId: admin.id } };
+    const notice = { meetingId: id, version: version + 1, now, payload: { actorId: admin.id } };
     const others = (person: string) => (person === admin.id ? [] : [person]);
     await notify(trx, others(old.organizer.id), { ...notice, type: 'ORGANIZER_REMOVED' });
     await notify(trx, others(userId), { ...notice, type: 'ORGANIZER_ASSIGNED' });

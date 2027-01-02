@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createCompany } from '../../src/catalog/create-company.js';
+import { hashPassword } from '../../src/identity/password.js';
+import { PRIVACY_VERSION } from '../../src/identity/privacy.js';
 import { insertSession } from '../../src/identity/sessions.js';
 import { CompanyDatabases } from '../../src/platform/database/company-databases.js';
 import { PlatformDatabase } from '../../src/platform/database/platform-database.js';
@@ -28,6 +30,10 @@ interface Ids {
   waiting: string;
   /** Of the caller, checked in. */
   running: string;
+  /** Planned by `person`, who invited the caller. */
+  invited: string;
+  department: string;
+  invitation: string;
 }
 interface Call {
   path: string;
@@ -50,6 +56,69 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
   'post /auth/login': (_, email) => ({ path: 'auth/login', body: { email, password: PASSWORD } }),
   'post /auth/logout': () => ({ path: 'auth/logout' }),
   'post /auth/logout-all': () => ({ path: 'auth/logout-all' }),
+  'post /auth/forgot-password': (_, email) => ({ path: 'auth/forgot-password', body: { email } }),
+  // `fill` gives the person a link whose token is their email.
+  'post /auth/reset-password': (_, email) => ({
+    path: 'auth/reset-password',
+    body: { token: email, password: `${PASSWORD} 2` },
+  }),
+  'post /me/change-password': () => ({
+    path: 'me/change-password',
+    body: { currentPassword: PASSWORD, newPassword: `${PASSWORD} 2` },
+  }),
+  // `fill` makes an invitation for each of these three tokens.
+  'post /auth/invitation': (_, email) => ({
+    path: 'auth/invitation',
+    body: { token: `see ${email}` },
+  }),
+  'post /auth/accept-invitation': (_, email) => ({
+    path: 'auth/accept-invitation',
+    body: {
+      token: `see ${email}`,
+      fullName: 'Mới',
+      password: PASSWORD,
+      privacyVersion: PRIVACY_VERSION,
+    },
+  }),
+  'post /me/accept-invitation': (_, email) => ({
+    path: 'me/accept-invitation',
+    body: { token: `join ${email}`, privacyVersion: PRIVACY_VERSION },
+  }),
+  'patch /auth/me': () => ({ path: 'auth/me', body: { fullName: 'Mới' } }),
+  'get /meetings/unanswered': () => ({ path: 'meetings/unanswered' }),
+  'post /meetings/{id}/participants': ({ waiting, person }) => ({
+    path: `meetings/${waiting}/participants`,
+    body: { inviteeIds: [person] },
+  }),
+  'delete /meetings/{id}/participants/{userId}': ({ meeting, person }) => ({
+    path: `meetings/${meeting}/participants/${person}`,
+  }),
+  'put /meetings/{id}/response': ({ invited }) => ({
+    path: `meetings/${invited}/response`,
+    body: { response: 'ACCEPTED' },
+  }),
+  'get /users/search': () => ({ path: 'users/search', query: { q: 'dũng' } }),
+  'get /departments': () => ({ path: 'departments' }),
+  'patch /users/{id}': ({ person, department }) => ({
+    path: `users/${person}`,
+    body: { fullName: 'Mới', departmentId: department },
+  }),
+  'put /users/{id}/status': ({ person }) => ({
+    path: `users/${person}/status`,
+    body: { status: 'LOCKED' },
+  }),
+  'get /users/{id}/upcoming-bookings': ({ person }) => ({
+    path: `users/${person}/upcoming-bookings`,
+  }),
+  'get /invitations': () => ({ path: 'invitations' }),
+  'post /invitations': ({ department }, email) => ({
+    path: 'invitations',
+    body: { emails: [`new-${email}`], roles: ['ORGANIZER'], departmentId: department },
+  }),
+  'post /invitations/{id}/resend': ({ invitation }) => ({
+    path: `invitations/${invitation}/resend`,
+  }),
+  'delete /invitations/{id}': ({ invitation }) => ({ path: `invitations/${invitation}` }),
   'get /auth/me': () => ({ path: 'auth/me' }),
   'get /me/companies': () => ({ path: 'me/companies' }),
   'get /users': () => ({ path: 'users' }),
@@ -127,7 +196,7 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
     path: `meetings/${meeting}`,
     body: { version: 1, ...HOUR, roomId: room, equipment: [{ typeId: type, count: 1 }] },
   }),
-  'post /meetings': ({ room, type }) => ({
+  'post /meetings': ({ room, type, person }) => ({
     path: 'meetings',
     body: {
       requestKey: '00000000-0000-4000-8000-000000000001',
@@ -136,6 +205,7 @@ const CALLS: Record<string, (ids: Ids, staffEmail: string) => Call> = {
       ...HOUR,
       expectedAttendees: 2,
       equipment: [{ typeId: type, count: 1 }],
+      inviteeIds: [person],
     },
   }),
 };
@@ -168,6 +238,9 @@ function idsIn(name: string): (keyof Ids)[] {
     person: 'person',
     waiting: 'waiting',
     running: 'running',
+    invited: 'invited',
+    department: 'department',
+    invitation: 'invitation',
   };
   const text = (changed: Partial<Ids>) => JSON.stringify(CALLS[name]!({ ...ids, ...changed }, ''));
   return (Object.keys(ids) as (keyof Ids)[]).filter((key) => text({ [key]: 'x' }) !== text({}));
@@ -191,6 +264,8 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
   /** An owns A and Giang owns B. */
   let a: Company;
   let b: Company;
+  /** Invites the owners of both. */
+  let c: Company;
 
   const cookieFor = async (accountId: string) =>
     `session=${await insertSession(running.app.get(PlatformDatabase), accountId, NOW)}`;
@@ -204,10 +279,14 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       .transaction()
       .execute(async (trx) => {
         await trx.insertInto('accounts').values({ id: accountId, email }).execute();
+        await trx
+          .insertInto('user_credentials')
+          .values({ account_id: accountId, password_hash: await hashPassword(PASSWORD) })
+          .execute();
         return createCompany(trx, { name, owner: { accountId, email, fullName: owner } });
       });
     const data = await connectOwner(running.database.url('meetdibs_owner'), id);
-    return { id, ownerId, cookie: await cookieFor(accountId), ...data };
+    return { id, ownerId, email, cookie: await cookieFor(accountId), ...data };
   }
 
   /** Both companies get the same names and codes; `mark` tells whose text it is. */
@@ -229,6 +308,11 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       text('Nội quy'),
     ]);
     const staff = await company.addUser({ roles: ['ORGANIZER'], fullName: text('Dũng') });
+    await db.query(
+      `INSERT INTO account_tokens (account_id, purpose, token_hash, expires_at)
+       VALUES ($1, 'RESET_PASSWORD', sha256(convert_to($2, 'UTF8')), '2026-12-28 14:30+07')`,
+      [staff.accountId, staff.email],
+    );
     const meeting = await addMeeting(db, {
       organizerId: ownerId,
       roomId: room.id,
@@ -237,6 +321,7 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       end: '2026-12-29 10:00',
       expected: 4,
       deviceIds: [devices[0]!],
+      guests: [{ id: staff.id, response: 'PENDING' }],
     });
     // Known in advance, and gone with the room when a test names a room of the other company.
     await db.query(`UPDATE rooms SET check_in_code = 'code-' || id WHERE company_id = $1`, [id]);
@@ -255,7 +340,34 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       end: '2026-12-28 15:00',
       status: 'CHECKED_IN',
     });
+    const invited = await addMeeting(db, {
+      ...today,
+      guests: [{ id: ownerId, response: 'PENDING' }],
+      organizerId: staff.id,
+      roomId: later.id,
+      start: '2026-12-29 09:00',
+      end: '2026-12-29 10:00',
+    });
+    const invitedTo = async (host: Company, email: string, token: string) =>
+      (
+        await host.db.query<{ id: string }>(
+          `INSERT INTO invitations (email, roles, invited_by, created_at, expires_at, token_hash,
+                                    asked_at, status, scheduled_at, sent_at)
+           VALUES ($1, '{ORGANIZER}', $2, $4, '2026-12-30', sha256(convert_to($3, 'UTF8')),
+                   '{}', 'SENT', $4, $4)
+           RETURNING id`,
+          [email, host.ownerId, token, NOW],
+        )
+      ).rows[0]!.id;
+    await invitedTo(c, company.email, `join ${staff.email}`);
+    const department = await db.query<{ id: string }>(
+      'INSERT INTO departments (name) VALUES ($1) RETURNING id',
+      [text('Kỹ thuật')],
+    );
     const ids: Ids = {
+      invited,
+      department: department.rows[0]!.id,
+      invitation: await invitedTo(company, `see-${staff.email}`, `see ${staff.email}`),
       waiting,
       running,
       room: room.id,
@@ -284,7 +396,8 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
   beforeEach(async () => {
     a = await openCompany('Sao Mai', 'An');
     b = await openCompany('Bến Xanh', `${MARK} Giang`);
-    return () => Promise.all([a.db.end(), b.db.end()]);
+    c = await openCompany('Cát Vàng', 'Hà');
+    return () => Promise.all([a.db.end(), b.db.end(), c.db.end()]);
   });
 
   /** What the answer says, without what differs between any two answers. */
@@ -294,7 +407,7 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
     cookie: string,
     company: string,
   ) => {
-    const method = name.split(' ')[0] as 'get' | 'post' | 'put' | 'patch';
+    const method = name.split(' ')[0] as 'get' | 'post' | 'put' | 'patch' | 'delete';
     const response = await api(running.server, company)
       [method](`/api/v1/${path}`)
       .set({ Cookie: cookie, Origin: WEB })
@@ -386,6 +499,36 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
     }
   });
 
+  it('E1 keeps hourly invitation limits separate for the same email in two companies', async () => {
+    const email = 'shared@example.test';
+    const invite = (company: Company) =>
+      call(
+        'post /invitations',
+        { path: 'invitations', body: { emails: [email], roles: ['ORGANIZER'] } },
+        company.cookie,
+        company.id,
+      );
+    for (let i = 0; i < 3; i++) {
+      expect((await invite(a)).body).toMatchObject({ items: [{ result: 'INVITED' }] });
+      const { rows } = await a.db.query<{ id: string }>(
+        'SELECT id FROM invitations WHERE email=$1 AND company_id=$2',
+        [email, a.id],
+      );
+      expect(
+        (
+          await call(
+            'delete /invitations/{id}',
+            { path: `invitations/${rows[0]!.id}` },
+            a.cookie,
+            a.id,
+          )
+        ).status,
+      ).toBe(204);
+    }
+    expect((await invite(a)).body).toMatchObject({ items: [{ result: 'RATE_LIMITED' }] });
+    expect((await invite(b)).body).toMatchObject({ items: [{ result: 'INVITED' }] });
+  });
+
   it('TC-N1-03 books nothing in a room of another company', async () => {
     const mine = await fill(a, 'Sao', 2);
     const theirs = await fill(b, MARK, 2);
@@ -417,6 +560,15 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
       await total('equipment', a.cookie, 'Giang'),
       await total('equipment', a.cookie, MARK),
     ]).toEqual([0, 0]);
+  });
+
+  it('TC-N1-04 counts only maintenance in the selected company', async () => {
+    const request = { path: 'equipment', query: { status: 'MAINTENANCE' } };
+    await addDevice(a.db, { type: 'Webcam', code: 'Sao', status: 'MAINTENANCE' });
+    const alone = await call('get', request, a.cookie, a.id);
+    expect(alone.body).toMatchObject({ total: 1, items: [{ assetCode: 'Sao' }] });
+    await addDevice(b.db, { type: 'Webcam', code: MARK, status: 'MAINTENANCE' });
+    expect(await call('get', request, a.cookie, a.id)).toEqual(alone);
   });
 
   it('TC-N1-05 suggests the next asset code of the company', async () => {

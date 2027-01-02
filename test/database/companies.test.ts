@@ -3,18 +3,31 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createTestDatabase, EMPTY } from '../support/database.js';
 
 /** Tables that belong to no company. A new one must be added here on purpose. */
-const SHARED = ['accounts', 'cancel_reasons', 'companies', 'roles', 'sessions', 'user_credentials'];
+const SHARED = [
+  'account_emails',
+  'account_tokens',
+  'accounts',
+  'cancel_reasons',
+  'companies',
+  'privacy_consents',
+  'roles',
+  'sessions',
+  'user_credentials',
+];
 /** The only tables with company data that `meetdibs_platform` may touch. */
 const PLATFORM = [
   'audit_logs',
   'companies',
   'equipment_types',
   'house_rules',
+  'invitation_requests',
+  'invitations',
   'user_roles',
   'users',
 ];
 /** Unique across all companies on purpose. */
 const GLOBAL_KEYS = [
+  'invitations_token_hash_key', // the link alone must tell which invitation it is
   'rooms_check_in_code_key', // the QR code alone must tell which room it is
   // These start from a person or a meeting, which already belongs to one company.
   'equipment_bookings_meeting_equipment_key',

@@ -4,6 +4,7 @@ import type { Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
 import { DAY, LONGEST, startOfDay } from './booking-time.js';
 import { checkInWindow } from './check-in-window.js';
+import { Guest, listGuests } from './guests.js';
 import { meetingState, MeetingState, type MeetingFacts } from './meeting-state.js';
 import type { Moment } from './moment.js';
 
@@ -27,6 +28,7 @@ export const Meeting = z.strictObject({
   ),
   meetingUrl: z.string().nullable(),
   version: z.int(),
+  participants: z.array(Guest),
   /** Null for someone who was not invited, such as the organizer. */
   myResponse: z.enum(['PENDING', 'ACCEPTED', 'DECLINED']).nullable(),
   checkIn: z.strictObject({
@@ -145,6 +147,8 @@ export async function readMeeting(
     )
     .executeTakeFirst();
   if (!meeting) throw new AppError('NOT_FOUND', 'Không tìm thấy cuộc họp.');
+  const plansIt = meeting.organizer_id === viewer.id || viewer.roles.includes('ADMIN');
+  const participants = await listGuests(db, id, plansIt);
   const equipment = await db
     .selectFrom('equipment_bookings as b')
     .innerJoin('equipment as e', 'e.id', 'b.equipment_id')
@@ -160,9 +164,26 @@ export async function readMeeting(
     description: meeting.description,
     expectedAttendees: meeting.expected_attendees,
     equipment,
+    participants,
     meetingUrl: meeting.meeting_url,
     version: meeting.version,
   };
+}
+
+/** The meetings to come that wait for an answer of this person. */
+export async function listUnanswered(
+  db: Queryable,
+  moment: Moment,
+  viewer: CurrentUser,
+): Promise<MeetingList> {
+  const rows = await selectMeetings(db, viewer)
+    .where('p.response', '=', 'PENDING')
+    .where('b.status', 'in', ['CONFIRMED', 'CHECKED_IN'])
+    .where('m.end_at', '>', moment.now)
+    .orderBy('m.start_at')
+    .orderBy('m.id')
+    .execute();
+  return { items: rows.map((row) => toSummary(row, moment)) };
 }
 
 /** The meetings someone holds or is invited to, administrators included. */

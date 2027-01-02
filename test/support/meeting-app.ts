@@ -1,5 +1,6 @@
 import type { Client } from 'pg';
 import { expect } from 'vitest';
+import type { Mailer } from '../../src/notification/mailer.js';
 import { insertSession } from '../../src/identity/sessions.js';
 import { PlatformDatabase } from '../../src/platform/database/platform-database.js';
 import { api, startApp, WEB } from './app.js';
@@ -29,12 +30,12 @@ const PEOPLE = {
   chi: ['PARTICIPANT', 'Chi'],
 } as const;
 
-type Method = 'get' | 'post' | 'put' | 'patch';
+type Method = 'get' | 'post' | 'put' | 'patch' | 'delete';
 
 /** The app with the people, rooms and devices that the test cases about meetings share. */
-export async function startMeetingApp(env: Record<string, string> = {}) {
+export async function startMeetingApp(env: Record<string, string> = {}, mailer?: Mailer) {
   let now = new Date(at('2026-12-28 14:03'));
-  const running = await startApp({ clock: { now: () => now }, env });
+  const running = await startApp({ clock: { now: () => now }, env, ...(mailer && { mailer }) });
   const owner = await connectOwner(running.database.url('meetdibs_owner'));
 
   const signIn = async (role: Role, fullName: string): Promise<Person> => {

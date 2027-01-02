@@ -51,6 +51,7 @@ jobs:
           docker buildx build --platform linux/arm64 .
 
   # Puts versions on a machine and takes them back, with the web app's develop branch in front.
+  # Then saves the database, brings it back, and breaks things to see who is told.
   deploy:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -65,6 +66,9 @@ jobs:
       - run: docker build -q -t web meetdibs-web
       - run: docker build -q -t api .
       - run: ./docker/deploy-test.sh api web
+      - run: sudo apt-get install -y -qq age
+      - run: ./docker/backup-test.sh api
+      - run: ./docker/watch-test.sh api web
 
   secrets:
     runs-on: ubuntu-24.04

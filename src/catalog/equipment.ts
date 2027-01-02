@@ -43,7 +43,7 @@ export type Device = z.infer<typeof Device>;
 export const DeviceList = z.strictObject({
   items: z.array(Device),
   total: z.int(),
-  /** Every kind, also with none: how many devices match `q`, whichever kind is chosen. */
+  /** Every kind, also with none: how many devices match `q` and `status`, whichever kind is chosen. */
   byType: z.array(z.strictObject({ typeId: z.uuid(), count: z.int() })),
 });
 
@@ -51,6 +51,7 @@ export const DeviceQuery = PageQuery.extend({
   /** A part of the name or the asset code; for administrators also of the serial number. */
   q: z.string().trim().max(100).default(''),
   typeId: z.uuid().optional(),
+  status: ResourceStatus.optional(),
 });
 export type DeviceQuery = z.infer<typeof DeviceQuery>;
 
@@ -122,7 +123,8 @@ export async function changeEquipmentType(
   return toType(row, { isAdmin: true });
 }
 
-const visibleDevices = (db: Queryable, { isAdmin }: Viewer, q = '') =>
+type DeviceFilters = Pick<DeviceQuery, 'q' | 'status'>;
+const visibleDevices = (db: Queryable, { isAdmin }: Viewer, { q, status }: DeviceFilters) =>
   db
     .selectFrom('equipment as e')
     .innerJoin('equipment_types as t', 't.id', 'e.equipment_type_id')
@@ -132,6 +134,7 @@ const visibleDevices = (db: Queryable, { isAdmin }: Viewer, q = '') =>
         .where('e.status', '<>', 'INACTIVE')
         .where((eb) => eb.or([eb('r.id', 'is', null), eb('r.status', '<>', 'INACTIVE')])),
     )
+    .$if(status !== undefined, (query) => query.where('e.status', '=', status!))
     // Not LIKE: % and _ are looked for as they are.
     .$if(q !== '', (query) =>
       query.where(
@@ -141,8 +144,8 @@ const visibleDevices = (db: Queryable, { isAdmin }: Viewer, q = '') =>
       ),
     );
 
-const selectDevices = (db: Queryable, viewer: Viewer, q?: string) =>
-  visibleDevices(db, viewer, q).select((eb) => [
+const selectDevices = (db: Queryable, viewer: Viewer, filters: DeviceFilters = { q: '' }) =>
+  visibleDevices(db, viewer, filters).select((eb) => [
     'e.id',
     't.id as type_id',
     't.name as type_name',
@@ -173,10 +176,10 @@ const toDevice = (row: Row, { isAdmin }: Viewer): Device => ({
 export async function listDevices(
   db: Queryable,
   viewer: Viewer,
-  { page, pageSize, q, typeId }: DeviceQuery,
+  { page, pageSize, typeId, ...filters }: DeviceQuery,
 ): Promise<z.infer<typeof DeviceList>> {
   const [rows, byType] = await Promise.all([
-    selectDevices(db, viewer, q)
+    selectDevices(db, viewer, filters)
       .$if(typeId !== undefined, (query) => query.where('t.id', '=', typeId!))
       .orderBy('t.name')
       .orderBy('e.asset_code')
@@ -187,7 +190,7 @@ export async function listDevices(
     db
       .selectFrom('equipment_types as k')
       .leftJoin(
-        visibleDevices(db, viewer, q).select(['e.id', 'e.equipment_type_id']).as('d'),
+        visibleDevices(db, viewer, filters).select(['e.id', 'e.equipment_type_id']).as('d'),
         'd.equipment_type_id',
         'k.id',
       )

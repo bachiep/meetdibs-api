@@ -84,7 +84,7 @@ export const cancelMeeting = (
       .execute();
     await releaseDevices(trx, id);
 
-    const notice = { meetingId: id, version };
+    const notice = { meetingId: id, version, now };
     const why = { reason: reason.name, note };
     await notify(trx, await guestsToTell(trx, id, user.id), {
       ...notice,

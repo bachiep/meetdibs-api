@@ -46,11 +46,43 @@ describe('TK-09 sample data', () => {
     expect(results.sort()).toEqual(['CREATED', 'EXISTS']);
     const first = await totals();
     expect(first.rooms).toBeGreaterThanOrEqual(10);
+    expect(
+      await count(`companies c WHERE c.max_rooms <=
+      (SELECT count(*) FROM rooms r WHERE r.company_id=c.id AND r.status <> 'INACTIVE')`),
+    ).toBe(0);
     expect(first.equipment).toBeGreaterThanOrEqual(20);
     expect(first.users).toBeGreaterThanOrEqual(30);
     expect(first.meetings).toBeGreaterThanOrEqual(50);
     expect(await seed(db, new Date('2027-02-04T09:15:00+07:00'), 'development')).toBe('EXISTS');
     expect(await totals()).toEqual(first);
+  });
+
+  it('says that one command made it, when another starts between its two companies', async () => {
+    let opened = 0;
+    let other: Promise<string> | undefined;
+    const companies = {
+      open(id: string) {
+        const company = db.companies.open(id);
+        if (++opened === 2) {
+          other = seed(db, MONDAY_MORNING, 'development');
+          // The other one goes first if it can. It cannot when it has to wait for this command.
+          const turn = Promise.race([other, new Promise((done) => setTimeout(done, 1_500))]);
+          const begin = company.transaction.bind(company);
+          company.transaction = () => {
+            const transaction = begin();
+            const execute = transaction.execute.bind(transaction);
+            transaction.execute = async (work) => {
+              await turn;
+              return execute(work);
+            };
+            return transaction;
+          };
+        }
+        return company;
+      },
+    };
+    expect(await seed({ ...db, companies }, MONDAY_MORNING, 'development')).toBe('CREATED');
+    expect(await other).toBe('EXISTS');
   });
 
   it('TC-2-24 gives each company its kinds of equipment and shares the cancel reasons', async () => {

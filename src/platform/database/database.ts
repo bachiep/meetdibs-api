@@ -16,8 +16,13 @@ export function openPool(connectionString: string, max = 10): Pool {
     statement_timeout: 10_000,
     idle_in_transaction_session_timeout: 10_000,
   });
-  // Without a listener, losing an idle connection would stop the whole process.
-  pool.on('error', (error) => new Logger('Database').warn(`Idle connection lost: ${error.name}`));
+  // Without these listeners, losing a connection would stop the whole process. The pool only
+  // listens while a connection is idle; whoever is using one learns it from the next query.
+  const logger = new Logger('Database');
+  pool.on('error', (error) => logger.warn(`Idle connection lost: ${error.name}`));
+  pool.on('connect', (client) => {
+    client.on('error', (error) => logger.warn(`Connection lost: ${error.name}`));
+  });
   return pool;
 }
 

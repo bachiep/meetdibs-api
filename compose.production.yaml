@@ -54,6 +54,8 @@ services:
       BEHIND_PROXY: 'true'
       DATABASE_URL: postgresql://meetdibs_app:${APP_PASSWORD:?}@db:5432/meetdibs
       PLATFORM_DATABASE_URL: postgresql://meetdibs_platform:${PLATFORM_PASSWORD:?}@db:5432/meetdibs
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-}
     healthcheck:
       test:
         [

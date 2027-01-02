@@ -83,10 +83,14 @@ is 'a version that does not start is taken back' "$IMAGE_PREFIX-api:$one" "$(run
 is 'the data is still there' 1 "$(query "SELECT count(*) FROM accounts WHERE email LIKE 'kept@%'")"
 is 'the web still reaches the API' 401 "$(curl -s -o /dev/null -w '%{http_code}' "$url/api/v1/auth/me")"
 
+# Nothing listens there: a storage that is down must not stop a fix.
+sed -i 's|^BACKUP_URL=.*|BACKUP_URL=http://127.0.0.1:9/copies|' "$MEETDIBS_DIR/.env"
 deploy api $two
+is 'the copy outside is missed out loud' 1 "$(grep -c 'Chưa có bản ngoài máy' "$log")"
 is 'the next version runs' "$IMAGE_PREFIX-api:$two" "$(running api)"
 is 'there is a backup for each API deployment' 3 "$(find "$MEETDIBS_DIR/backups" -name '*.dump' -size +1k | wc -l | tr -d ' ')"
 deploy api $two # the same one again
+deploy web $one # and the web that already runs
 is 'the same version can be deployed again' "$IMAGE_PREFIX-api:$two" "$(running api)"
 deploy rollback
 is 'rollback returns to the version before' "$IMAGE_PREFIX-api:$one $IMAGE_PREFIX-web:$one" "$(running api) $(running web)"

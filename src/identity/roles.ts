@@ -8,12 +8,12 @@ import { recordAudit } from './audit-log.js';
  * Serializes everything that can add or remove an administrator of the company, until the
  * transaction ends. The connection sees one company, so this locks that row and no other.
  */
-async function lockCompany(trx: Queryable) {
-  await trx.selectFrom('companies').select('id').forNoKeyUpdate().executeTakeFirstOrThrow();
+export async function lockCompany(trx: Queryable) {
+  return trx.selectFrom('companies').select('owner_id').forNoKeyUpdate().executeTakeFirstOrThrow();
 }
 
 /** The caller must hold the company's lock, or two calls could both see the other person. */
-async function requireAnotherAdministrator(trx: Queryable, userId: string) {
+export async function requireAnotherAdministrator(trx: Queryable, userId: string) {
   const other = await trx
     .selectFrom('users as u')
     .innerJoin('user_roles as ur', 'ur.user_id', 'u.id')
@@ -59,13 +59,15 @@ export function replaceRoles(
   const { actorId, userId } = change;
   const wanted = [...change.roles].sort();
   return db.transaction().execute(async (trx) => {
-    await lockCompany(trx);
+    const company = await lockCompany(trx);
     const user = await trx
       .selectFrom('users')
-      .select('id')
+      .select(['id', 'status'])
       .where('id', '=', userId)
       .executeTakeFirst();
     if (!user) throw new AppError('NOT_FOUND', 'Không tìm thấy người dùng.');
+    if (user.status === 'INACTIVE')
+      throw new AppError('INVALID_STATE', 'Không thể đổi vai trò nhân viên đã ngừng dùng.');
 
     const rows = await trx
       .selectFrom('user_roles as ur')
@@ -78,7 +80,12 @@ export function replaceRoles(
     const removed = current.filter((role) => !wanted.includes(role));
     const added = wanted.filter((role) => !current.includes(role));
     if (removed.length + added.length === 0) return wanted;
-    if (removed.includes('ADMIN')) await requireAnotherAdministrator(trx, userId);
+    if (removed.includes('ADMIN')) {
+      await requireAnotherAdministrator(trx, userId);
+      if (user.id === company.owner_id) {
+        throw new AppError('FORBIDDEN', 'Không thể bỏ quyền quản trị của chủ công ty.');
+      }
+    }
 
     if (removed.length > 0) {
       await trx
