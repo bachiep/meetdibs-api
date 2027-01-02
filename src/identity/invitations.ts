@@ -4,6 +4,7 @@ import type { Database, Queryable } from '../platform/database/database.js';
 import { AppError } from '../platform/errors.js';
 import { ROLES } from '../platform/http/access.js';
 import type { PageQuery } from '../platform/http/page.js';
+import { hashToken } from './sessions.js';
 import { recordAudit } from './audit-log.js';
 import { requireDepartment } from './departments.js';
 
@@ -29,6 +30,7 @@ const RESULTS = [
   'ALREADY_MEMBER',
   'ALREADY_INVITED',
   'QUOTA_REACHED',
+  'RATE_LIMITED',
 ] as const;
 type Result = (typeof RESULTS)[number];
 
@@ -87,6 +89,23 @@ async function lockForInviting(trx: Queryable) {
   return company;
 }
 
+/** Called under the company lock. Only accepted requests consume a slot. */
+async function reserveInvitation(trx: Queryable, email: string, now: Date) {
+  const email_hash = hashToken(email.trim().toLowerCase());
+  const recent = await trx
+    .selectFrom('invitation_requests')
+    .select('requested_at')
+    .where('email_hash', '=', email_hash)
+    .where('requested_at', '>', new Date(now.getTime() - HOUR))
+    .orderBy('requested_at')
+    .execute();
+  if (recent.length >= EMAILS_PER_HOUR) {
+    return Math.ceil((recent[0]!.requested_at.getTime() + HOUR - now.getTime()) / 1000);
+  }
+  await trx.insertInto('invitation_requests').values({ email_hash, requested_at: now }).execute();
+  return 0;
+}
+
 /** The email goes out soon; the old link stops working at once. */
 const toBeSent = (now: Date) => ({
   token_hash: null,
@@ -124,6 +143,7 @@ export const invite = (
         .executeTakeFirst();
       if (open) return 'ALREADY_INVITED';
       if ((await placesUsed(trx, now)) >= max) return 'QUOTA_REACHED';
+      if (await reserveInvitation(trx, email, now)) return 'RATE_LIMITED';
       await trx
         .deleteFrom('invitations') // one that expired
         .where(sql`lower(email)`, '=', email)
@@ -168,16 +188,16 @@ export const resendInvitation = (db: Database, now: Date, id: string): Promise<v
     const { max } = await lockForInviting(trx);
     const invitation = await trx
       .selectFrom('invitations')
-      .select(['expires_at as expiresAt', 'asked_at as askedAt'])
+      .select(['expires_at as expiresAt', 'asked_at as askedAt', 'email'])
       .where('id', '=', id)
       .forUpdate()
       .executeTakeFirst();
     if (!invitation) throw notFound();
     const recent = invitation.askedAt.filter((time) => time.getTime() > now.getTime() - HOUR);
-    if (recent.length >= EMAILS_PER_HOUR) {
-      const waitMs = recent[0]!.getTime() + HOUR - now.getTime();
+    const retryAfterSeconds = await reserveInvitation(trx, invitation.email, now);
+    if (retryAfterSeconds) {
       throw new AppError('RATE_LIMITED', 'Lời mời này vừa được gửi nhiều lần.', {
-        retryAfterSeconds: Math.ceil(waitMs / 1000),
+        retryAfterSeconds,
       });
     }
     // One that expired had given its place back.

@@ -20,6 +20,7 @@ const PLATFORM = [
   'companies',
   'equipment_types',
   'house_rules',
+  'invitation_requests',
   'invitations',
   'user_roles',
   'users',

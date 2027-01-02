@@ -39,8 +39,8 @@ export class AccountLetters implements OnModuleInit {
     url: `${this.config.webOrigin}/forgot-password`,
   });
 
-  private readonly reset: ComposeForAccount = async (db, { accountId }, now) => {
-    const token = await insertResetToken(db, accountId, now);
+  private readonly reset: ComposeForAccount = async (db, { accountId, id }, now) => {
+    const token = await insertResetToken(db, accountId, id, now);
     return {
       subject: 'Đặt lại mật khẩu MeetDibs',
       lines: [

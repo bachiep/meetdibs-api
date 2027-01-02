@@ -53,6 +53,7 @@ export interface AccountTokens {
   account_id: string;
   expires_at: Timestamp;
   purpose: string;
+  source_email_id: Generated<string>;
   token_hash: Buffer;
 }
 
@@ -139,6 +140,12 @@ export interface HouseRules {
   content: string;
   updated_at: Generated<Timestamp>;
   updated_by: string | null;
+}
+
+export interface InvitationRequests {
+  company_id: Generated<string>;
+  email_hash: Buffer;
+  requested_at: Timestamp;
 }
 
 export interface Invitations {
@@ -299,6 +306,7 @@ export interface DB {
   equipment_bookings: EquipmentBookings;
   equipment_types: EquipmentTypes;
   house_rules: HouseRules;
+  invitation_requests: InvitationRequests;
   invitations: Invitations;
   meeting_participants: MeetingParticipants;
   meetings: Meetings;

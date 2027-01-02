@@ -499,6 +499,36 @@ describe('AC-KT19-01 AC-KT19-02 nothing of one company reaches another', () => {
     }
   });
 
+  it('E1 keeps hourly invitation limits separate for the same email in two companies', async () => {
+    const email = 'shared@example.test';
+    const invite = (company: Company) =>
+      call(
+        'post /invitations',
+        { path: 'invitations', body: { emails: [email], roles: ['ORGANIZER'] } },
+        company.cookie,
+        company.id,
+      );
+    for (let i = 0; i < 3; i++) {
+      expect((await invite(a)).body).toMatchObject({ items: [{ result: 'INVITED' }] });
+      const { rows } = await a.db.query<{ id: string }>(
+        'SELECT id FROM invitations WHERE email=$1 AND company_id=$2',
+        [email, a.id],
+      );
+      expect(
+        (
+          await call(
+            'delete /invitations/{id}',
+            { path: `invitations/${rows[0]!.id}` },
+            a.cookie,
+            a.id,
+          )
+        ).status,
+      ).toBe(204);
+    }
+    expect((await invite(a)).body).toMatchObject({ items: [{ result: 'RATE_LIMITED' }] });
+    expect((await invite(b)).body).toMatchObject({ items: [{ result: 'INVITED' }] });
+  });
+
   it('TC-N1-03 books nothing in a room of another company', async () => {
     const mine = await fill(a, 'Sao', 2);
     const theirs = await fill(b, MARK, 2);

@@ -7,7 +7,7 @@ import { queueAccountEmail } from './account-emails.js';
 import { AttemptLimiter } from './attempt-limiter.js';
 import { hashPassword, UNUSABLE_HASH, verifyPassword } from './password.js';
 import { isCommonPassword, refusePassword } from './password-rules.js';
-import { findResetToken, useResetToken } from './reset-tokens.js';
+import { findResetToken, lockAccount, useResetToken } from './reset-tokens.js';
 import { savePassword } from './save-password.js';
 import { networkOf } from './visitor-network.js';
 
@@ -61,7 +61,7 @@ export class PasswordService {
         .executeTakeFirst();
       if (!account) return;
       // Requests sent together are counted one after the other.
-      await sql`SELECT pg_advisory_xact_lock(hashtextextended(${account.id}, 0))`.execute(trx);
+      await lockAccount(trx, account.id);
       const { count } = await trx
         .selectFrom('account_emails')
         .select((row) => row.fn.countAll<string>().as('count'))
@@ -80,7 +80,8 @@ export class PasswordService {
     if (isCommonPassword(password, account.email)) throw refusePassword('password', 'common');
     const passwordHash = await hashPassword(password);
     await this.platform.transaction().execute(async (trx) => {
-      if (!(await useResetToken(trx, token, now))) throw deadLink();
+      await lockAccount(trx, account.accountId);
+      if (!(await useResetToken(trx, token, this.clock.now()))) throw deadLink();
       await savePassword(trx, {
         accountId: account.accountId,
         passwordHash,
@@ -108,6 +109,7 @@ export class PasswordService {
     if (isCommonPassword(password, account.email)) throw refusePassword('newPassword', 'common');
     const passwordHash = await hashPassword(password);
     await this.platform.transaction().execute(async (trx) => {
+      await lockAccount(trx, accountId);
       const unchanged = await trx
         .selectFrom('user_credentials')
         .select('account_id')
