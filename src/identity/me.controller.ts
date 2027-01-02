@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { z } from 'zod';
 import { Clock } from '../platform/clock.js';
 import { Config } from '../platform/config.js';
+import { CompanyDatabases } from '../platform/database/company-databases.js';
 import { PlatformDatabase } from '../platform/database/platform-database.js';
 import { Access } from '../platform/http/access.js';
 import { Returns } from '../platform/http/openapi.js';
@@ -29,6 +30,7 @@ const AcceptInput = z.strictObject({
 export class MeController {
   constructor(
     private readonly platform: PlatformDatabase,
+    private readonly companiesDb: CompanyDatabases,
     private readonly passwords: PasswordService,
     private readonly config: Config,
     private readonly clock: Clock,
@@ -47,7 +49,7 @@ export class MeController {
     @SignedInAccount() accountId: string,
     @Body(new ZodPipe(AcceptInput)) input: z.infer<typeof AcceptInput>,
   ) {
-    return joinWithAccount(this.platform, this.clock.now(), accountId, input);
+    return joinWithAccount(this.platform, this.companiesDb, this.clock.now(), accountId, input);
   }
 
   /** Signs out everywhere else. */

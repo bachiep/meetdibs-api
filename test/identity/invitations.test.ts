@@ -83,6 +83,42 @@ describe('US-18 inviting people into a company', () => {
   const roomFor = async (places: number) =>
     owner.db.query('UPDATE companies SET max_users = $1', [(await staff()) + places]);
 
+  async function suspendDuringAcceptance(accept: () => PromiseLike<{ status: number }>) {
+    const before = await staff();
+    await owner.db.query('BEGIN');
+    let finished = false;
+    let committed = false;
+    const waiting = async () =>
+      (
+        await owner.db.query<{ blocked: boolean }>(`SELECT EXISTS (
+      SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+      AND pg_backend_pid()=ANY(pg_blocking_pids(pid))) AS blocked`)
+      ).rows[0]!.blocked;
+    try {
+      await owner.db.query(
+        "UPDATE companies SET status='SUSPENDED', suspended_at=now() WHERE id=(SELECT company_id FROM invitations ORDER BY id LIMIT 1)",
+      );
+      const result = Promise.resolve(accept()).then((r) => {
+        finished = true;
+        return r.status;
+      });
+      await expect.poll(async () => finished || (await waiting())).toBe(true);
+      await owner.db.query('COMMIT');
+      committed = true;
+      expect(await result).toBe(409);
+      expect(await staff()).toBe(before);
+      expect((await owner.db.query('SELECT id FROM invitations')).rowCount).toBe(1);
+    } catch (error) {
+      if (!committed) await owner.db.query('ROLLBACK');
+      throw error;
+    }
+  }
+
+  it('rejects a new account if suspension wins the company lock', async () => {
+    const { token } = await invited();
+    await suspendDuringAcceptance(() => join(token));
+  });
+
   it('TC-N2-15 AC-US18-01 somebody new is staff only after accepting, in the invited role', async () => {
     const before = await staff();
     const { email, token } = await invited();
@@ -261,6 +297,11 @@ describe('US-18 inviting people into a company', () => {
       const shape = (body: unknown, email: string) => JSON.stringify(body).replaceAll(email, '?');
       expect(theirs.status).toBe(unknown.status);
       expect(shape(theirs.body, giang.email)).toBe(shape(unknown.body, email));
+    });
+
+    it('rejects an existing account if suspension wins the company lock', async () => {
+      const { token } = await invited(giang.email);
+      await suspendDuringAcceptance(() => accept(token));
     });
 
     it('TC-N2-24 AC-KT02-01 signs in and accepts, without a new password', async () => {

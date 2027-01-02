@@ -1,5 +1,6 @@
 import { sql, type Transaction } from 'kysely';
 import { z } from 'zod';
+import type { CompanyDatabases } from '../platform/database/company-databases.js';
 import type { Database, Queryable } from '../platform/database/database.js';
 import type { DB } from '../platform/database/schema.js';
 import { AppError } from '../platform/errors.js';
@@ -76,6 +77,7 @@ interface NewPerson {
 /** For somebody without an account: makes one and signs in. */
 export async function joinAsNewPerson(
   platform: Database,
+  companies: CompanyDatabases,
   now: Date,
   { token, fullName, password, privacyVersion }: NewPerson,
 ): Promise<{ token: string; companies: MyCompanies }> {
@@ -86,31 +88,34 @@ export async function joinAsNewPerson(
   if (isCommonPassword(password, invitation.email)) throw refusePassword('password', 'common');
   const passwordHash = await hashPassword(password);
 
-  return platform.transaction().execute(async (trx) => {
-    await takeInvitation(trx, invitation, token, now);
-    const account = await trx
-      .insertInto('accounts')
-      .values({ email: invitation.email })
-      .onConflict((conflict) => conflict.doNothing())
-      .returning('id')
-      .executeTakeFirst();
-    if (!account) throw hasAccount(); // made a moment ago, through another company
-    await trx
-      .insertInto('user_credentials')
-      .values({ account_id: account.id, password_hash: passwordHash, password_changed_at: now })
-      .execute();
-    await recordConsent(trx, account.id, now);
-    await addToCompany(trx, invitation, account.id, fullName, now);
-    return {
-      token: await insertSession(trx, account.id, now),
-      companies: await listMyCompanies(trx, account.id),
-    };
-  });
+  return whileActive(companies, invitation.companyId, () =>
+    platform.transaction().execute(async (trx) => {
+      await takeInvitation(trx, invitation, token, now);
+      const account = await trx
+        .insertInto('accounts')
+        .values({ email: invitation.email })
+        .onConflict((conflict) => conflict.doNothing())
+        .returning('id')
+        .executeTakeFirst();
+      if (!account) throw hasAccount(); // made a moment ago, through another company
+      await trx
+        .insertInto('user_credentials')
+        .values({ account_id: account.id, password_hash: passwordHash, password_changed_at: now })
+        .execute();
+      await recordConsent(trx, account.id, now);
+      await addToCompany(trx, invitation, account.id, fullName, now);
+      return {
+        token: await insertSession(trx, account.id, now),
+        companies: await listMyCompanies(trx, account.id),
+      };
+    }),
+  );
 }
 
 /** For somebody who is signed in. */
 export async function joinWithAccount(
   platform: Database,
+  companies: CompanyDatabases,
   now: Date,
   accountId: string,
   { token, privacyVersion }: { token: string; privacyVersion?: string | undefined },
@@ -132,12 +137,32 @@ export async function joinWithAccount(
     .limit(1)
     .executeTakeFirst();
 
-  return platform.transaction().execute(async (trx) => {
-    await takeInvitation(trx, invitation, token, now);
-    if (mustConsent) await recordConsent(trx, accountId, now);
-    await addToCompany(trx, invitation, accountId, profile?.full_name ?? invitation.email, now);
-    return listMyCompanies(trx, accountId);
-  });
+  return whileActive(companies, invitation.companyId, () =>
+    platform.transaction().execute(async (trx) => {
+      await takeInvitation(trx, invitation, token, now);
+      if (mustConsent) await recordConsent(trx, accountId, now);
+      await addToCompany(trx, invitation, accountId, profile?.full_name ?? invitation.email, now);
+      return listMyCompanies(trx, accountId);
+    }),
+  );
+}
+
+// The platform role cannot lock companies. Hold the tenant's shared lock until
+// the platform transaction commits. All writes stay in that one transaction.
+function whileActive<T>(companies: CompanyDatabases, companyId: string, accept: () => Promise<T>) {
+  return companies
+    .open(companyId)
+    .transaction()
+    .execute(async (trx) => {
+      const company = await trx
+        .selectFrom('companies')
+        .select('status')
+        .where('id', '=', companyId)
+        .forShare()
+        .executeTakeFirst();
+      if (company?.status !== 'ACTIVE') throw deadLink();
+      return accept();
+    });
 }
 
 /** Only one of two clicks at once gets it, and not when it was sent again in between. */
