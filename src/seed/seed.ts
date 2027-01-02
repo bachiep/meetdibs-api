@@ -104,10 +104,13 @@ async function addCompanies(trx: Transaction<DB>, passwordHash: string) {
       .execute();
     for (const {
       name,
+      rooms,
       people: [owner],
     } of COMPANIES) {
       const { email, fullName } = owner;
       await createCompany(trx, {
+        // Leave room for administrators to try adding rooms in the sample company.
+        maxRooms: rooms.length + 10,
         name,
         owner: { accountId: accountIds.get(email)!, email, fullName },
       });

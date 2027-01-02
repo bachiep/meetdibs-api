@@ -104,14 +104,41 @@ export async function getRoom(db: Queryable, viewer: Viewer, id: string): Promis
   return room;
 }
 
-export async function addRoom(db: Queryable, room: NewRoom): Promise<Room> {
-  const { id } = await db
-    .insertInto('rooms')
-    .values(room)
-    .returning('id')
-    .executeTakeFirstOrThrow()
-    .catch(refuseTakenName);
-  return getRoom(db, { seesRetired: true }, id);
+// The company row serializes additions and reactivations even when there are no rooms yet.
+export async function lockRoomQuota(trx: Queryable) {
+  const company = await trx
+    .selectFrom('companies')
+    .select('max_rooms')
+    .forNoKeyUpdate()
+    .executeTakeFirstOrThrow();
+  return company.max_rooms;
+}
+
+export async function requireRoomSlot(trx: Queryable, maxRooms: number) {
+  const { used } = await trx
+    .selectFrom('rooms')
+    .select((eb) => eb.fn.countAll<string>().as('used'))
+    .where('status', '<>', 'INACTIVE')
+    .executeTakeFirstOrThrow();
+  if (Number(used) >= maxRooms) {
+    throw new AppError('QUOTA_REACHED', 'Công ty đã hết chỗ, không thể thêm phòng.', {
+      remaining: 0,
+    });
+  }
+}
+
+export async function addRoom(db: Database, room: NewRoom): Promise<Room> {
+  return db.transaction().execute(async (trx) => {
+    const maxRooms = await lockRoomQuota(trx);
+    await requireRoomSlot(trx, maxRooms);
+    const { id } = await trx
+      .insertInto('rooms')
+      .values(room)
+      .returning('id')
+      .executeTakeFirstOrThrow()
+      .catch(refuseTakenName);
+    return getRoom(trx, { seesRetired: true }, id);
+  });
 }
 
 /** Changes only the fields that were sent. */

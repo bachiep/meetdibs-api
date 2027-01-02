@@ -46,6 +46,10 @@ describe('TK-09 sample data', () => {
     expect(results.sort()).toEqual(['CREATED', 'EXISTS']);
     const first = await totals();
     expect(first.rooms).toBeGreaterThanOrEqual(10);
+    expect(
+      await count(`companies c WHERE c.max_rooms <=
+      (SELECT count(*) FROM rooms r WHERE r.company_id=c.id AND r.status <> 'INACTIVE')`),
+    ).toBe(0);
     expect(first.equipment).toBeGreaterThanOrEqual(20);
     expect(first.users).toBeGreaterThanOrEqual(30);
     expect(first.meetings).toBeGreaterThanOrEqual(50);
